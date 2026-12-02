@@ -21,7 +21,7 @@ import { LM } from '../pose/types'
 import { confidenceLevel } from './engine'
 import { BOTH_DOWN_MAX, bodySignals, detectEvents, GESTURE_OFF, type BodySignals, type EventKind, type PhraseEvent } from './events'
 import { FEET_LANDMARKS, feetAngleDeg } from './feet'
-import { armReach, circles, headLead, headMotion, headTrunk, quantile, signedKneeDev, type CircleRun } from './expressive'
+import { circles, distalExpansion, EXPANSION_LANDMARKS, headLead, headMotion, headTrunk, MIN_EXPANSION_S, quantile, signedKneeDev, type CircleRun } from './expressive'
 import { LEG, median, meanVisibility, seen, VIS_MIN } from './signals'
 import type { ConfidenceLevel } from './types'
 
@@ -36,8 +36,37 @@ import type { ConfidenceLevel } from './types'
  *        multi-camera reference, numbers only; see CALIBRATION.md).
  * 0.4.0: new theme parallel_feet (mentor review, task 14; feet.ts): signed angle between the feet on
  *        every frame with both feet on the floor. Depth-limited like knee_over_toes. Other themes unchanged.
+ * 0.5.0: arm_reach is redefined as distal expansion over the whole phrase (mentor: "dancing bigger";
+ *        expressive.ts distalExpansion): mean distance of both wrists and both ankles from the pelvis
+ *        centre per frame, in leg lengths; value = median over the phrase, parts = p90, p10, hands, feet,
+ *        standing size and the share of time expanded beyond it. Values and unit change (arm lengths →
+ *        leg lengths), so stored results older than this have no comparable arm_reach (THEME_DEFINED_IN).
+ *        Other themes unchanged.
  */
-export const PHRASE_ALGORITHM_VERSION = 'mt2-phrase-0.4.0'
+export const PHRASE_ALGORITHM_VERSION = 'mt2-phrase-0.5.0'
+
+/**
+ * Engine version from which a theme has its current definition. A stored result of an older
+ * engine has no value for it that can be shown or compared with a new one (the clip has to be
+ * processed again). Themes that only were added later need no entry: old results lack them.
+ */
+export const THEME_DEFINED_IN: Partial<Record<ThemeKey, string>> = { arm_reach: 'mt2-phrase-0.5.0' }
+
+function versionParts(v: string): number[] | null {
+  const m = /^mt2-phrase-(\d+)\.(\d+)\.(\d+)$/.exec(v)
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null
+}
+
+/** True when a result of engine `version` predates the current definition of `key` (an unreadable version counts as older). */
+export function themeOutdated(version: unknown, key: ThemeKey): boolean {
+  const since = THEME_DEFINED_IN[key]
+  if (!since) return false
+  const a = typeof version === 'string' ? versionParts(version) : null
+  const b = versionParts(since) as number[]
+  if (!a) return true
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] < b[i]
+  return false
+}
 
 export const THEME_KEYS = ['knee_over_toes', 'head_lead', 'neck_range', 'upper_body_curve', 'arm_reach', 'circle_completion', 'parallel_feet'] as const
 export type ThemeKey = (typeof THEME_KEYS)[number]
@@ -272,20 +301,28 @@ function curveTheme(series: PoseSeries, ht: ReturnType<typeof headTrunk>): Theme
   )
 }
 
-function reachTheme(series: PoseSeries): ThemeResult {
-  const r = armReach(series)
-  const p90 = [r.left.reachP90, r.right.reachP90].filter(nn)
+/**
+ * Distal expansion (key arm_reach, since 0.5.0): how far the hands and feet travel from the centre of
+ * the pelvis across the phrase, in leg lengths (expressive.ts distalExpansion). Value: median of the
+ * per-frame size. Side-independent (mean of both sides), so swapped labels don't change it.
+ */
+function expansionTheme(series: PoseSeries, leg: number | null): ThemeResult {
+  if (!leg) return unavailable('no_leg_length')
+  const x = distalExpansion(series, leg)
+  const enough = x.frames >= MIN_EXPANSION_S * (series.fps || 30)
   return measured(
-    p90.length ? round(p90.reduce((a, b) => a + b, 0) / p90.length) : null,
+    enough ? x.median : null,
     {
-      left_p90: r.left.reachP90,
-      right_p90: r.right.reachP90,
-      left_peak: r.left.reachPeak,
-      right_peak: r.right.reachPeak,
-      left_extended_s: r.left.extendedS,
-      right_extended_s: r.right.extendedS,
+      p90: x.p90,
+      p10: x.p10,
+      hands_median: x.handsMedian,
+      feet_median: x.feetMedian,
+      standing_size: x.standing,
+      expanded_share: x.expandedShare,
+      expanded_s: x.expandedS,
+      frames: x.frames,
     },
-    coverage(series, ARMS),
+    coverage(series, EXPANSION_LANDMARKS),
     'no_valid_frames',
   )
 }
@@ -414,7 +451,7 @@ export function computePhrase(input: PoseSeries): PhraseResult {
     head_lead: headLeadTheme(series, sig.leg),
     neck_range: neckTheme(series, ht.neck, sig.leg),
     upper_body_curve: curveTheme(series, ht),
-    arm_reach: reachTheme(series),
+    arm_reach: expansionTheme(series, sig.leg),
     circle_completion: sig.leg ? circleTheme(series, found) : unavailable('no_leg_length'),
     parallel_feet: sig.leg ? feetTheme(series, sig) : unavailable('no_leg_length'),
   }

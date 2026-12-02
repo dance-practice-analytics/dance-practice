@@ -1,15 +1,17 @@
 // One small multiple of the Progress screen, drawn by hand like Progress.dc.html:
-// attempts as dots, values with low camera visibility hollow and dashed, missing values as a
-// cross (never a point at 0), the session median as a tick, and a thin line joining the
-// medians of neighbouring sessions. One neutral colour plus the series colour; no hue carries
-// meaning.
+// attempts as dots, values with low camera visibility hollow and dashed, the session median
+// as a tick, and a thin line joining the medians of neighbouring sessions. An attempt without
+// a value has no mark at all (never a point at 0); the sessions table lists it with the
+// reason. One neutral colour plus the series colour; no hue carries meaning.
 //
 // Mentor review, change 5: gridlines with decimal labels, an optional y axis fitted to the
 // values, an attempts x axis (one slot per attempt, sessions separated), and a large version
 // for the Expand dialog with attempt numbers. Every dot has a tooltip with its value.
+// Change 7: a rotated y-axis title (measurement and unit) left of the tick labels; no cross
+// marks for attempts without a value.
 
 import { useMemo } from 'react'
-import { CHART, CHART_LARGE, chartGeometry, tickLabel, type ChartAxis, type ChartGeometry, type ChartOptions, type SessionColumn } from './model'
+import { axisTitleLines, CHART, CHART_LARGE, chartGeometry, tickLabel, type ChartAxis, type ChartGeometry, type ChartOptions, type SessionColumn } from './model'
 import type { ProgressSession } from '../../../insights'
 
 export interface ProgressChartProps {
@@ -34,10 +36,31 @@ export function ProgressChart({ panel, sessions, options, large }: ProgressChart
   const every = Math.max(1, Math.ceil(sessions.length / (large ? 10 : 6)))
   const attemptsAxis = g.x === 'attempts'
   const tip = (attemptId: string, label: string, text: string) => `${names.get(sessionOf.get(attemptId) ?? '') ?? ''} · ${label}: ${text}`
+  // Y-axis title: rotated lines, the last one next to the tick labels, centred on the plot.
+  const titleLines = axisTitleLines(panel.axis.title, dims.titleChars)
+  const lineGap = dims.titleFont + 3
+  const titleY = (dims.top + dims.bottom) / 2
+  const tickX = dims.left - 6
 
   return (
     <>
       <svg viewBox={`0 0 ${dims.width} ${dims.height}`} role="img" aria-label={panel.aria} style={{ width: '100%', height: 'auto', overflow: 'visible' }}>
+        {titleLines.map((line, k) => {
+          // Baseline of the rotated line (the glyphs sit left of it): 10 and 24 on the small chart.
+          const x = 2 * dims.titleFont + 2 - lineGap * (titleLines.length - 1 - k)
+          return (
+            <text
+              key={`title-${k}`}
+              className="v2-prog-axis-title"
+              transform={`translate(${x} ${titleY}) rotate(-90)`}
+              textAnchor="middle"
+              fontSize={dims.titleFont}
+              fill="var(--text-2)"
+            >
+              {line}
+            </text>
+          )
+        })}
         {g.ticks.map((t, i) => {
           const edge = i === 0 || i === g.ticks.length - 1
           const zero = t.v === 0 && g.min !== null && g.min < 0
@@ -52,8 +75,9 @@ export function ProgressChart({ panel, sessions, options, large }: ProgressChart
                 strokeDasharray={i === 0 || zero ? undefined : edge ? '2 4' : '1 5'}
                 opacity={edge || zero ? 1 : 0.8}
               />
-              <text x="0" y={t.y + 4} fontSize={font} fill="var(--text-2)" fontFamily={MONO}>
-                {g.step !== null ? tickLabel(panel.axis, t.v, g.step, i === g.ticks.length - 1) : ''}
+              {/* The unit is in the axis title, so the ticks are plain numbers. */}
+              <text x={tickX} y={t.y + 4} fontSize={font} fill="var(--text-2)" fontFamily={MONO} textAnchor="end">
+                {g.step !== null ? tickLabel(panel.axis, t.v, g.step) : ''}
               </text>
             </g>
           )
@@ -92,11 +116,7 @@ export function ProgressChart({ panel, sessions, options, large }: ProgressChart
             </circle>
           ),
         )}
-        {g.gaps.map((m) => (
-          <path key={m.attemptId} d={`M${m.x - 4} ${m.y - 4}l8 8M${m.x + 4} ${m.y - 4}l-8 8`} fill="none" stroke="var(--text-3)" strokeWidth="1.5">
-            <title>{tip(m.attemptId, m.label, 'no value')}</title>
-          </path>
-        ))}
+        {/* Attempts without a value (g.gaps) get no mark: absent, never drawn at 0. */}
         {large &&
           attemptsAxis &&
           [...g.dots, ...g.gaps].map((d) => (
@@ -126,12 +146,14 @@ export function ProgressChart({ panel, sessions, options, large }: ProgressChart
           )
         })}
       </div>
-      {large && attemptsAxis && <p className="t-caption">Numbers under the chart: attempts in order, oldest first. Dashed lines separate sessions.</p>}
+      {large && attemptsAxis && (
+        <p className="t-caption">Numbers under the chart: attempts in order, oldest first; a number without a dot is an attempt without a value. Dashed lines separate sessions.</p>
+      )}
     </>
   )
 }
 
-/** The four marks of the chart, as in the design's legend row. */
+/** The three marks of the chart (change 7: no "Not measurable" mark; such attempts are absent). */
 export function ProgressLegend({ compact }: { compact?: boolean }) {
   const item = { display: 'inline-flex', gap: compact ? 6 : 8, alignItems: 'center' } as const
   return (
@@ -147,12 +169,6 @@ export function ProgressLegend({ compact }: { compact?: boolean }) {
           <circle cx="6" cy="6" r="4.5" fill="var(--surface)" stroke="var(--text-3)" strokeDasharray="2 2" />
         </svg>
         Low camera visibility
-      </span>
-      <span style={item}>
-        <svg width="12" height="12" aria-hidden="true">
-          <path d="M2 2l8 8M10 2l-8 8" stroke="var(--text-3)" strokeWidth="1.5" />
-        </svg>
-        Not measurable
       </span>
       <span style={item}>
         <svg width="20" height="12" aria-hidden="true">

@@ -32,6 +32,8 @@ export const PHRASE_NULL_REASONS = [
   'no_paired_onsets',
   'no_circle_detected',
   'no_both_feet_down',
+  /** Computed by an engine older than this theme's current definition (THEME_DEFINED_IN); never sent as a value. */
+  'definition_changed',
   'unknown',
 ] as const
 export type PhraseNullReason = (typeof PHRASE_NULL_REASONS)[number]
@@ -53,7 +55,7 @@ const TILT_DIRECTIONS = ['forward', 'back', 'left', 'right'] as const
  */
 export const THEME_DEFINITIONS: Record<ThemeKey, { name: string; unit: string; decimals: number; measures: string }> = {
   knee_over_toes: {
-    name: 'Knees over toes in plié',
+    name: 'Knee tracking (over toes)',
     unit: 'degrees',
     decimals: 1,
     measures:
@@ -67,24 +69,24 @@ export const THEME_DEFINITIONS: Record<ThemeKey, { name: string; unit: string; d
       'Each time the arms start a movement, how long before or after them the head started moving. Positive: the head started first. Negative: the arms started first.',
   },
   neck_range: {
-    name: 'Neck movement range',
+    name: 'Head use (release & flow)',
     unit: 'degrees',
     decimals: 0,
     measures: 'How far the head moved relative to the trunk across the phrase.',
   },
   upper_body_curve: {
-    name: 'Upper-body curve',
+    name: 'Spinal alignment & contraction',
     unit: 'degrees',
     decimals: 0,
     measures:
       'How far the head and upper back curl towards the chest at the largest moment. The tracking has no points along the spine, so this mixes the curve of the neck and of the upper back.',
   },
   arm_reach: {
-    name: 'Distal expansion (arm reach)',
-    unit: 'arm lengths',
+    name: 'Distal expansion (dancing bigger)',
+    unit: 'leg lengths',
     decimals: 2,
     measures:
-      'How far the movement expands out through the hands: the distance from the middle of the shoulders to the wrists, in arm lengths. Above 1 means the shoulders travel with the reach.',
+      'How far the hands and feet travel out from the centre of the pelvis across the whole phrase: in every frame, the average distance of both wrists and both ankles from the pelvis, in the dancer\'s own leg lengths; the value is the typical (median) size over the phrase. Standing tall with the arms by the sides is about 0.6 to 0.7; reaching out or overhead makes it larger, folding the arms or legs in makes it smaller. Larger is not better: it describes size, not quality.',
   },
   circle_completion: {
     name: 'Circle completion',
@@ -93,7 +95,7 @@ export const THEME_DEFINITIONS: Record<ThemeKey, { name: string; unit: string; d
     measures: 'The largest circle an arm or a leg drew around its shoulder or hip, as the angle swept. 360 degrees is a full circle.',
   },
   parallel_feet: {
-    name: 'Parallel feet',
+    name: 'Foot alignment (parallel)',
     unit: 'degrees',
     decimals: 1,
     measures:
@@ -232,10 +234,53 @@ function themesOf(row: PhraseRowLike): Record<string, unknown> | null {
   return isRecord(row.phrase) && isRecord(row.phrase.themes) ? row.phrase.themes : null
 }
 
+/**
+ * Engine version from which a theme has its current definition: same table as
+ * src/metrics/phrase.ts THEME_DEFINED_IN (a test keeps them equal). An older stored value is
+ * a different measure and is sent as not measured (definition_changed), never compared.
+ */
+export const THEME_DEFINED_IN: Partial<Record<ThemeKey, string>> = { arm_reach: 'mt2-phrase-0.5.0' }
+
+const versionParts = (v: unknown): number[] | null => {
+  const m = typeof v === 'string' ? /^mt2-phrase-(\d+)\.(\d+)\.(\d+)$/.exec(v) : null
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null
+}
+
+/** True when `version` predates the current definition of `key` (an unreadable version counts as older). */
+export function themeOutdated(version: unknown, key: ThemeKey): boolean {
+  const since = THEME_DEFINED_IN[key]
+  if (!since) return false
+  const a = versionParts(version)
+  const b = versionParts(since) as number[]
+  if (!a) return true
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] < b[i]
+  return false
+}
+
+/**
+ * Themes that depend on depth (src/metrics/phrase.ts DEPTH_LIMITED): the engine stores them as low
+ * on every clip, so their level is recomputed from the stored score with the engine's thresholds
+ * (0.8 / 0.5, one step lower when left and right may be swapped). Same rule as the app's
+ * clipVisibility (src/v2/pages/phrase/model.ts); they are still described as rough.
+ */
+export const DEPTH_LIMITED_THEMES: readonly ThemeKey[] = ['knee_over_toes', 'circle_completion', 'parallel_feet']
+const LEVEL_DOWN = { high: 'medium', medium: 'low', low: 'low' } as const
+
+export function clipLevel(key: ThemeKey, conf: Record<string, unknown>): 'high' | 'medium' | 'low' {
+  const stored = allowed(CONFIDENCE_LEVELS, conf.level) ? (conf.level as 'high' | 'medium' | 'low') : 'low'
+  if (!DEPTH_LIMITED_THEMES.includes(key)) return stored
+  const score = finite(conf.score) ? conf.score : 0
+  const level = score >= 0.8 ? 'high' : score >= 0.5 ? 'medium' : 'low'
+  return Array.isArray(conf.notes) && conf.notes.includes('left_right_labels_uncertain') ? LEVEL_DOWN[level] : level
+}
+
 /** A theme of a stored row, checked; null when the row has no phrase result. */
 export function themeEntry(row: PhraseRowLike, key: ThemeKey): PayloadTheme | null {
   const themes = themesOf(row)
   if (!themes) return null
+  if (themeOutdated((row.phrase as Record<string, unknown>).version, key)) {
+    return { theme: key, unit: THEME_DEFINITIONS[key].unit, value: null, confidence: 'low', not_measured_reason: 'definition_changed' }
+  }
   const t = isRecord(themes[key]) ? themes[key] : {}
   const conf = isRecord(t.confidence) ? t.confidence : {}
   const value = finite(t.value) ? round(t.value, THEME_DEFINITIONS[key].decimals) : null
@@ -244,7 +289,7 @@ export function themeEntry(row: PhraseRowLike, key: ThemeKey): PayloadTheme | nu
     unit: THEME_DEFINITIONS[key].unit,
     value,
     // A missing or malformed confidence is treated as low, so the value is never interpreted.
-    confidence: value === null ? 'low' : allowed(CONFIDENCE_LEVELS, conf.level) ? conf.level : 'low',
+    confidence: value === null ? 'low' : clipLevel(key, conf),
   }
   if (value === null) entry.not_measured_reason = allowed(PHRASE_NULL_REASONS, conf.reason) ? conf.reason : 'unknown'
   const notes = Array.isArray(conf.notes) ? conf.notes.filter((n): n is PhraseNote => allowed(PHRASE_NOTES, n)) : []

@@ -1,5 +1,5 @@
-// Compare, phrase attempts: one neutral line per theme ("B reaches 0.08 arm lengths
-// further than A") with both values and their confidence, and how the two attempts were
+// Compare, phrase attempts: one neutral line per theme ("B’s distal expansion is 0.08 leg
+// lengths larger than A’s") with both values and their confidence, and how the two attempts were
 // lined up (the matched main leg extension). Descriptive only: no better or worse.
 
 import type { CameraView } from '../../../data/schema'

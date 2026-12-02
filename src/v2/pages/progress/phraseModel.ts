@@ -1,6 +1,7 @@
 // Progress of phrase attempts (movement 'phrase'): one small chart per theme across the
 // dancer's own sessions, one camera view at a time. Same marks as the relevé charts
-// (chartGeometry): dots, hollow values with low camera visibility, crosses for gaps, session medians.
+// (chartGeometry): dots, hollow values with low camera visibility, session medians; an attempt
+// without a value has no mark (never a point at 0).
 // Phrase values are never put on a chart with relevé or pirouette values. Nothing grades.
 
 import type { SessionSummary } from '../../../data/repo'
@@ -8,8 +9,13 @@ import type { CameraView } from '../../../data/schema'
 import { exclusionText, sessionDay, type ExclusionCode, type ProgressPoint, type ProgressSession } from '../../../insights'
 import type { AttemptView } from '../../data'
 import { formatDate, formatNumber, NO_VALUE, VIEW_LABELS } from '../../format'
-import { phraseOf, readTheme, THEME_KEYS, THEMES, type ThemeInfo, type ThemeKey } from '../phrase/model'
-import { chartGeometry, dateBounds, sessionNames, type ChartAxis, type ChartGeometry, type DateRange, type ExcludedLine, type SessionColumn, type SessionNames } from './model'
+import { clipVisibility, phraseOf, readTheme, THEME_KEYS, THEMES, type ThemeInfo, type ThemeKey } from '../phrase/model'
+
+export { clipVisibility }
+import { axisTitle, chartGeometry, dateBounds, sessionNames, type ChartAxis, type ChartGeometry, type DateRange, type ExcludedLine, type SessionColumn, type SessionNames } from './model'
+
+/** Depth-limited themes: shown, but read as rough. */
+export const ROUGH_TEXT = 'Rough: depends on depth, which one camera can’t see reliably.'
 
 export interface PhrasePanel {
   key: ThemeKey
@@ -108,7 +114,7 @@ export function buildPhraseProgress(
         const phrase = phraseOf(a.metrics)
         const r = readTheme(phrase, key)
         const pending = !a.metrics
-        const low = r.value !== null && r.confidence === 'low'
+        const low = r.value !== null && clipVisibility(key, phrase?.themes?.[key]?.confidence) === 'low'
         return {
           attemptId: a.id,
           sessionId: s.id,
@@ -124,7 +130,7 @@ export function buildPhraseProgress(
                 : pending || !phrase
                   ? { code: 'not_processed' }
                   : { code: 'no_value', nullReason: r.reasonCode ?? undefined },
-          confidence: r.value === null ? null : r.confidence === 'none' ? null : r.confidence,
+          confidence: r.value === null ? null : r.confidence === 'none' ? null : clipVisibility(key, phrase?.themes?.[key]?.confidence),
           lowConfidence: low,
           counted: r.value !== null && !low,
         }
@@ -134,7 +140,7 @@ export function buildPhraseProgress(
       return { sessionId: s.id, title: s.title, date, cameraView: s.camera_view, points, median, medianText: valueText(info, median), countedValues: counted.length }
     })
     const geometry = chartGeometry(progress)
-    const label = (v: number) => `${Number(v.toPrecision(6))}${info.unitShort.trim() === 'arm lengths' ? '' : info.unitShort}`
+    const label = (v: number) => `${Number(v.toPrecision(6))}${['arm lengths', 'leg lengths'].includes(info.unitShort.trim()) ? '' : info.unitShort}`
     const withMedian = progress.filter((p) => p.median !== null)
     const nameOf = (id: string, date: string) => names.get(id) ?? formatDate(date, now)
     let summary: string
@@ -159,7 +165,12 @@ export function buildPhraseProgress(
       aria: `${info.label}, ${info.unit}. ${progress.map((p) => `${nameOf(p.sessionId, p.date)}: ${p.median === null ? 'no value' : p.medianText}`).join(', ')}. ${summary}`,
       empty,
       data: progress,
-      axis: { scale: 1, unit: info.unitShort.trim() === 'arm lengths' ? '' : info.unitShort, valueText: (v) => valueText(info, v) },
+      axis: {
+        scale: 1,
+        unit: ['arm lengths', 'leg lengths'].includes(info.unitShort.trim()) ? '' : info.unitShort,
+        title: axisTitle(info.label, info.unit),
+        valueText: (v) => valueText(info, v),
+      },
     }
   })
 

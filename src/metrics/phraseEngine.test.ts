@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import type { PoseSeries } from '../pose/types'
 import { computeAttempt } from './attempt'
 import { ALGORITHM_VERSION, computeMetrics } from './engine'
-import { computePhrase, DEPTH_LIMITED, isPhraseResult, PHRASE_ALGORITHM_VERSION, THEME_KEYS, type PhraseResult } from './phrase'
+import { computePhrase, DEPTH_LIMITED, isPhraseResult, PHRASE_ALGORITHM_VERSION, THEME_KEYS, themeOutdated, type PhraseResult } from './phrase'
 import { alignPhrases, similarity } from './phraseAlign'
 import { bump, phraseSeries, STAND, type PhrasePose } from './testing/phraseDancer'
 
@@ -76,7 +76,10 @@ describe('computePhrase', () => {
     expect(themes.knee_over_toes.parts.right_deg).toBeCloseTo(10, 0)
     expect(themes.upper_body_curve.value as number).toBeGreaterThan(30)
     expect(themes.neck_range.value as number).toBeGreaterThan(30)
-    expect(themes.arm_reach.value as number).toBeGreaterThan(0.9)
+    // Distal expansion: mostly standing with the arms down (~0.6 L), so the median sits near it.
+    expect(themes.arm_reach.value as number).toBeGreaterThan(0.5)
+    expect(themes.arm_reach.value as number).toBeLessThan(0.8)
+    expect(themes.arm_reach.parts.p90 as number).toBeGreaterThan(themes.arm_reach.value as number)
     expect(themes.circle_completion.value as number).toBeGreaterThan(330)
     expect(themes.circle_completion.parts.limb).toBe('right_arm')
     for (const k of THEME_KEYS) {
@@ -171,6 +174,94 @@ describe('computePhrase', () => {
 
   it('stays well under the storage limit', () => {
     expect(JSON.stringify(result).length).toBeLessThan(64_000)
+  })
+})
+
+describe('distal expansion (theme arm_reach, mt2-phrase-0.5.0)', () => {
+  /**
+   * The same 8 s phrase (a plié, a right leg to the side, a turn) danced two ways: with the arms
+   * reaching out and overhead ("bigger"), or with the elbows bent and the hands kept close to the
+   * body ("contracted"). Only the arms differ.
+   */
+  const ARMS_OUT: PhrasePose['arms'] = { left: { dir: [0.2, 1, 0.6] }, right: { dir: [0.2, 1, 0.6] } }
+  const ARMS_IN: PhrasePose['arms'] = { left: { dir: [0.6, 0.1, -1], bendDeg: 120 }, right: { dir: [0.6, 0.1, -1], bendDeg: 120 } }
+  const danced = (arms: PhrasePose['arms']) => (t: number): PhrasePose => {
+    const base = { ...STAND, arms: t >= 0.8 ? arms : STAND.arms }
+    if (t >= 1 && t < 2.5) return { ...base, plieDeg: 50 * bump(t, 1, 2.5, 0.3) }
+    if (t >= 3 && t < 4.5) return { ...base, gesture: { side: 'right', elevDeg: 80 * bump(t, 3, 4.5, 0.4), azDeg: 90 } }
+    if (t >= 5 && t < 6) return { ...base, yawDeg: 360 * Math.min(1, (t - 5) / 0.8) }
+    return base
+  }
+  const bigger = computePhrase(phraseSeries(danced(ARMS_OUT), 8)).themes.arm_reach
+  const contracted = computePhrase(phraseSeries(danced(ARMS_IN), 8)).themes.arm_reach
+
+  it('a phrase danced bigger reads larger than the same phrase danced contracted', () => {
+    expect(bigger.value).not.toBeNull()
+    expect(contracted.value).not.toBeNull()
+    expect(bigger.value as number).toBeGreaterThan((contracted.value as number) + 0.2)
+    expect(bigger.parts.p90 as number).toBeGreaterThan(contracted.parts.p90 as number)
+    expect(bigger.parts.hands_median as number).toBeGreaterThan(contracted.parts.hands_median as number)
+    // The legs did the same thing in both.
+    expect(bigger.parts.feet_median).toBeCloseTo(contracted.parts.feet_median as number, 2)
+    expect(bigger.parts.expanded_share as number).toBeGreaterThan(0.8)
+    expect(contracted.parts.expanded_share as number).toBeLessThan(0.1)
+    expect(bigger.confidence.level).toBe('high')
+  })
+
+  it('removes body size: the same phrase on a body 25% larger or 20% smaller gives the same numbers', () => {
+    const scaled = (k: number): PoseSeries => {
+      const s = phraseSeries(danced(ARMS_OUT), 8)
+      return { ...s, frames: s.frames.map((f) => ({ ...f, world: f.world && f.world.map((p) => ({ ...p, x: p.x * k, y: p.y * k, z: p.z * k })) })) }
+    }
+    for (const k of [1.25, 0.8]) {
+      const t = computePhrase(scaled(k)).themes.arm_reach
+      expect(t.value).toBe(bigger.value)
+      expect(t.parts).toEqual(bigger.parts)
+    }
+    // The metres themselves did change: the leg length scales with the body.
+    expect(computePhrase(scaled(1.25)).leg_length_m as number).toBeCloseTo(0.9 * 1.25, 2)
+  })
+
+  it('standing with the arms by the sides is the dancer’s own standing size, never expanded', () => {
+    const still = computePhrase(phraseSeries(() => STAND, 4)).themes.arm_reach
+    expect(still.value as number).toBeGreaterThan(0.55)
+    expect(still.value as number).toBeLessThan(0.7)
+    expect(Math.abs((still.value as number) - (still.parts.standing_size as number))).toBeLessThan(0.07)
+    expect(still.parts.expanded_share).toBe(0)
+    expect(still.parts.expanded_s).toBe(0)
+  })
+
+  it('a straight leg counts the same lifted or standing; folding it in (retiré) reads smaller', () => {
+    const lifted = computePhrase(phraseSeries(() => ({ ...STAND, gesture: { side: 'right', elevDeg: 90, azDeg: 90 } }), 3)).themes.arm_reach
+    const retire = computePhrase(phraseSeries(() => ({ ...STAND, gesture: { side: 'right', elevDeg: 45, azDeg: 90, kneeDeg: 120 } }), 3)).themes.arm_reach
+    const still = computePhrase(phraseSeries(() => STAND, 3)).themes.arm_reach
+    expect(Math.abs((lifted.value as number) - (still.value as number))).toBeLessThan(0.03)
+    expect(retire.value as number).toBeLessThan((still.value as number) - 0.05)
+  })
+
+  it('hands or feet not tracked: a gap with its reason, never a partial average', () => {
+    const s = phraseSeries(danced(ARMS_OUT), 4)
+    const hidden: PoseSeries = {
+      ...s,
+      frames: s.frames.map((f) => ({ ...f, world: f.world && f.world.map((p, i) => (i === 15 ? { ...p, visibility: 0.1 } : p)) })),
+    }
+    const t = computePhrase(hidden).themes.arm_reach
+    expect(t.value).toBeNull()
+    expect(t.confidence.reason).toBe('no_valid_frames')
+    expect(t.parts.frames).toBe(0)
+  })
+
+  it('does not depend on left/right labels', () => {
+    expect(computePhrase(swapLabels(phraseSeries(danced(ARMS_OUT), 8))).themes.arm_reach.value).toBe(bigger.value)
+  })
+
+  it('older stored results are marked outdated for this theme only', () => {
+    expect(themeOutdated('mt2-phrase-0.4.0', 'arm_reach')).toBe(true)
+    expect(themeOutdated('mt2-phrase-0.1.0', 'arm_reach')).toBe(true)
+    expect(themeOutdated(PHRASE_ALGORITHM_VERSION, 'arm_reach')).toBe(false)
+    expect(themeOutdated('mt2-phrase-0.10.0', 'arm_reach')).toBe(false)
+    expect(themeOutdated('something else', 'arm_reach')).toBe(true)
+    expect(themeOutdated('mt2-phrase-0.4.0', 'neck_range')).toBe(false)
   })
 })
 

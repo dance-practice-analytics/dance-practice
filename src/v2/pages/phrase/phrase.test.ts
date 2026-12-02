@@ -6,7 +6,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { cleanFocus } from '../../../data/preferences'
-import { computePhrase, THEME_KEYS, type PhraseEventOut, type PhraseResult, type ThemeKey } from '../../../metrics/phrase'
+import { computePhrase, PHRASE_ALGORITHM_VERSION, THEME_KEYS, type PhraseEventOut, type PhraseResult, type ThemeKey } from '../../../metrics/phrase'
 import { alignPhrases } from '../../../metrics/phraseAlign'
 import { bump, phraseSeries, STAND } from '../../../metrics/testing/phraseDancer'
 import { buildEventTimeMap } from '../compare/align'
@@ -21,9 +21,11 @@ import {
   labelDoubtText,
   layoutEvents,
   orderThemes,
+  OUTDATED_TEXT,
   phraseOf,
   readTheme,
   themeDifference,
+  THEMES,
   toggleFocus,
 } from './model'
 import { ThemeCards } from './ThemeCards'
@@ -38,7 +40,7 @@ function result(values: Partial<Record<ThemeKey, number | null>>, opts: { level?
       return [k, v === null ? { value: null, parts: {}, confidence: { level: 'low', score: 0, reason: k === 'knee_over_toes' ? 'no_plie_detected' : 'no_valid_frames' } } : { value: v, parts: {}, confidence: { level: opts.level ?? 'high', score: 0.9 } }]
     }),
   ) as PhraseResult['themes']
-  return { version: 'mt2-phrase-0.1.0', duration_s: 20, tracked_share: 1, label_doubt_share: opts.doubt ?? 0, leg_length_m: 0.9, events: opts.events ?? [], anchor: null, circles: [], themes }
+  return { version: PHRASE_ALGORITHM_VERSION, duration_s: 20, tracked_share: 1, label_doubt_share: opts.doubt ?? 0, leg_length_m: 0.9, events: opts.events ?? [], anchor: null, circles: [], themes }
 }
 
 const gesture = (start: number, side: 'left' | 'right', over: Partial<PhraseEventOut> = {}): PhraseEventOut => ({
@@ -71,6 +73,35 @@ describe('theme readings', () => {
     expect(readTheme(null, 'arm_reach').reason).toMatch(/hasn’t been processed as a phrase/)
   })
 
+  it('labels follow the Body Action Taxonomy; keys are unchanged', () => {
+    expect(Object.fromEntries(THEME_KEYS.map((k) => [k, THEMES[k].label]))).toEqual({
+      knee_over_toes: 'Knee tracking (over toes)',
+      head_lead: 'Head leads the arms (timing)',
+      neck_range: 'Head use (release & flow)',
+      upper_body_curve: 'Spinal alignment & contraction',
+      arm_reach: 'Distal expansion (dancing bigger)',
+      circle_completion: 'Circle completion',
+      parallel_feet: 'Foot alignment (parallel)',
+    })
+    expect(THEMES.arm_reach.unit).toBe('leg lengths')
+    expect(THEMES.arm_reach.about).toMatch(/hands and feet/)
+    expect(THEMES.arm_reach.about).not.toMatch(JUDGEMENT)
+  })
+
+  it('distal expansion of an engine before mt2-phrase-0.5.0 is a different measure: a gap with a reason, never compared', () => {
+    const old = { ...result({ arm_reach: 1.3, neck_range: 40 }), version: 'mt2-phrase-0.4.0' }
+    const r = readTheme(old, 'arm_reach')
+    expect(r.value).toBeNull()
+    expect(r.text).toBe('—')
+    expect(r.reason).toBe(OUTDATED_TEXT)
+    expect(r.details).toEqual([])
+    // Other themes of the same old result are read as before.
+    expect(readTheme(old, 'neck_range').value).toBe(40)
+    expect(themeDifference('arm_reach', r, readTheme(result({ arm_reach: 0.8 }), 'arm_reach')).delta).toBeNull()
+    // A result of the current engine is read.
+    expect(readTheme(result({ arm_reach: 0.8 }), 'arm_reach').value).toBe(0.8)
+  })
+
   it('phraseOf only accepts a stored phrase result', () => {
     expect(phraseOf({ phrase: result({}) })).not.toBeNull()
     expect(phraseOf({ phrase: { foo: 1 } })).toBeNull()
@@ -84,7 +115,7 @@ describe('neutral differences', () => {
     const b = result({ arm_reach: 1.38, knee_over_toes: 1.5, head_lead: -0.1, circle_completion: 340, neck_range: 50, upper_body_curve: 52 })
     const rows = compareThemes(a, b)
     const by = Object.fromEntries(rows.map((r) => [r.key, r]))
-    expect(by.arm_reach.sentence).toBe('B reaches 0.08 arm lengths further than A.')
+    expect(by.arm_reach.sentence).toBe('B’s distal expansion is 0.08 leg lengths larger than A’s.')
     expect(by.knee_over_toes.sentence).toBe('B: knees 2.5° more towards the outside of the foot line than A.')
     expect(by.head_lead.sentence).toBe('B: the head starts 0.10 s earlier relative to the arms than in A.')
     expect(by.circle_completion.sentence).toBe('B’s largest circle sweeps 40° more than A’s.')
@@ -127,7 +158,7 @@ describe('focus themes', () => {
         narrow: false,
       }),
     )
-    expect(html.indexOf('Neck movement range')).toBeLessThan(html.indexOf('Head leads the arms'))
+    expect(html.indexOf('Head use')).toBeLessThan(html.indexOf('Head leads the arms'))
     expect(html).toContain('What does this mean?')
     expect(html).toContain('My focus')
     expect(html).toContain('no plié in this clip')
@@ -228,7 +259,7 @@ describe('Progress: phrase themes across sessions', () => {
 
   it('leaves low confidence out of the median and words the change neutrally', () => {
     expect(reach.sessions.map((s) => s.median)).toEqual([1.31, 1.4])
-    expect(reach.summary).toBe('Medians 1.31 arm lengths → 1.40 arm lengths. Session 2 is 0.09 arm lengths further than Session 1.')
+    expect(reach.summary).toBe('Medians 1.31 leg lengths → 1.40 leg lengths. Session 2 is 0.09 leg lengths larger than Session 1.')
     expect(reach.summary).not.toMatch(JUDGEMENT)
     const knee = view.panels.find((p) => p.key === 'knee_over_toes')!
     expect(knee.empty).toBe(true)
@@ -238,7 +269,7 @@ describe('Progress: phrase themes across sessions', () => {
   it('dashboard tiles: latest median per theme, focus first', () => {
     const tiles = phraseTiles(view, ['arm_reach'])
     expect(tiles[0]).toMatchObject({ key: 'arm_reach', value: '1.40', none: false })
-    expect(tiles[0].delta).toMatch(/Session 2 is 0.09 arm lengths further than Session 1/)
+    expect(tiles[0].delta).toMatch(/Session 2 is 0.09 leg lengths larger than Session 1/)
     expect(tiles.find((t) => t.key === 'neck_range')).toMatchObject({ value: '—', none: true })
   })
 })

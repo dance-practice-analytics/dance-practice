@@ -37,10 +37,49 @@ import type { SessionSummary } from '../../../data/repo'
 
 // ---------- chart geometry (the design's viewBox) ----------
 
-export const CHART = { width: 300, height: 120, left: 34, right: 300, top: 10, bottom: 100, gapY: 55 } as const
+// Mentor review, change 7: the left margin holds the y-axis title (up to two rotated lines,
+// `titleChars` characters each) and, right of it, the tick labels (end-anchored, up to 5
+// characters such as '−12.5').
+export const CHART = { width: 300, height: 120, left: 66, right: 300, top: 10, bottom: 100, gapY: 55, titleFont: 11, titleChars: 19 } as const
 /** The enlarged chart (Expand): same marks, more room for ticks and attempt numbers. */
-export const CHART_LARGE = { width: 640, height: 280, left: 56, right: 640, top: 14, bottom: 240, gapY: 127 } as const
-export type ChartDims = { width: number; height: number; left: number; right: number; top: number; bottom: number; gapY: number }
+export const CHART_LARGE = { width: 640, height: 280, left: 78, right: 640, top: 14, bottom: 240, gapY: 127, titleFont: 12, titleChars: 34 } as const
+export type ChartDims = {
+  width: number
+  height: number
+  left: number
+  right: number
+  top: number
+  bottom: number
+  gapY: number
+  /** Font size of the y-axis title and the most characters on one of its lines. */
+  titleFont: number
+  titleChars: number
+}
+
+/** 'Distal expansion (arm reach)' + 'arm lengths' → 'Distal expansion (arm lengths)': the name without its aside, then the unit. */
+export function axisTitle(label: string, unit: string): string {
+  const name = label.replace(/\s*\([^)]*\)\s*$/, '').trim()
+  const u = unit.trim()
+  return u ? `${name} (${u})` : name
+}
+
+/**
+ * The y-axis title in at most two lines of `max` characters: whole if it fits, else the name
+ * and the '(unit)' on lines of their own, else wrapped at a space.
+ */
+export function axisTitleLines(title: string, max: number): string[] {
+  if (title.length <= max) return [title]
+  const cut = title.lastIndexOf(' (')
+  if (cut > 0 && cut <= max && title.length - cut - 1 <= max) return [title.slice(0, cut), title.slice(cut + 1)]
+  let first = ''
+  for (const word of title.split(' ')) {
+    const next = first ? `${first} ${word}` : word
+    if (first && next.length > max) break
+    first = next
+  }
+  const rest = title.slice(first.length).trim()
+  return rest ? [first, rest] : [first]
+}
 
 /**
  * Mentor review, change 5. `y`: 'zero' starts the scale at 0 (below only for signed values);
@@ -65,6 +104,10 @@ export interface ChartDot {
   order: number
 }
 
+/**
+ * An attempt without a value (mentor review, change 7: not drawn at all, never as 0). Kept so
+ * the attempts axis leaves its slot and the large chart can number it.
+ */
 export interface ChartGapMark {
   attemptId: string
   x: number
@@ -376,6 +419,8 @@ export interface MetricPanel {
 export interface ChartAxis {
   scale: number
   unit: string
+  /** Y-axis title: the measurement and its unit, 'Torso lean (°)' (mentor review, change 7). */
+  title: string
   /** A value as on the rest of the screen, for tooltips. */
   valueText(v: number): string
 }
@@ -430,6 +475,20 @@ const VIEW_ORDER: CameraView[] = ['front', 'side', 'diagonal']
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
+/** The unit in a y-axis title, as the axis reads (the '%' of a ratio shown as a percent). */
+const AXIS_UNIT: Record<MetricKey, string> = {
+  trunk_inclination_deg: '°',
+  pelvis_ankle_offset_norm: '% of leg length',
+  balance_duration_s: 's',
+  knee_tracking_dev_deg: '°',
+  turn_count: 'count',
+  feet_angle_deg: '°',
+}
+
+export function metricAxisTitle(key: MetricKey): string {
+  return axisTitle(METRICS[key].label, AXIS_UNIT[key])
+}
+
 function axisLabel(key: MetricKey, v: number): string {
   // A round scale end reads as '10°' or '0.2', not '10.0°' or '0.20'.
   return `${Number((v * METRICS[key].scale).toPrecision(6))}${METRICS[key].unitShort}`
@@ -477,7 +536,7 @@ export function buildProgress(
       summary: panelSummary(series, names, now),
       aria: panelAria(series, phaseLabel, names, now),
       data: series.sessions,
-      axis: { scale: METRICS[key].scale, unit: METRICS[key].unitShort, valueText: (v) => formatMetricWithUnit(key, v) },
+      axis: { scale: METRICS[key].scale, unit: METRICS[key].unitShort, title: metricAxisTitle(key), valueText: (v) => formatMetricWithUnit(key, v) },
     }
   })
 
