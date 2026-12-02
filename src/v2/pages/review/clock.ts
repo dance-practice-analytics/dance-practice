@@ -8,6 +8,8 @@
 //   the skeleton is always drawn for the picture that is on screen.
 // Paused times sit on the frame grid of the PoseSeries (`fps`), so a step is one frame.
 
+import { SEEK_OFFSET_S } from '../../../pose/frames'
+
 export interface ClockState {
   /** Seconds from the start of the clip (of attempt A in Compare). */
   time: number
@@ -66,6 +68,35 @@ const browserScheduler: Scheduler = {
 /** Index of the frame shown at `t` (same rule as `frameAt` in format.ts). */
 export function frameIndex(t: number, fps: number): number {
   return Math.max(0, Math.floor(t * fps + 1e-6))
+}
+
+/**
+ * Index of the pose sample to draw over the video frame that is on screen.
+ *
+ * Pose sample i was estimated on the picture the video shows at i/fps + SEEK_OFFSET_S
+ * (planFrames). The presented frame covers [mediaTime, mediaTime + frameS), where
+ * `mediaTime` is its presentation timestamp (requestVideoFrameCallback) and `frameS`
+ * the clip's own frame duration (estimated while playing; the sampling interval until
+ * then). The right sample is the first one taken inside that frame; when none was
+ * (a clip above 30 fps), the one nearest to the frame's middle.
+ *
+ * The earlier rule, floor(mediaTime·fps + ¼), is right for clips at exactly 30 fps but
+ * takes the sample of the PREVIOUS picture for most frames of 29.97 fps (the usual phone
+ * rate), 24 and 25 fps clips: one video frame (33–42 ms) of lag (clock.test.ts).
+ */
+export function presentedPoseIndex(mediaTime: number, fps: number, frameS = 1 / fps): number {
+  const first = Math.max(0, Math.ceil((mediaTime - SEEK_OFFSET_S) * fps - 1e-6))
+  if (first / fps + SEEK_OFFSET_S < mediaTime + frameS - 1e-6) return first
+  return Math.max(0, Math.round((mediaTime + frameS / 2 - SEEK_OFFSET_S) * fps - 1e-9))
+}
+
+/**
+ * Where to seek the video to show pose sample `index` while paused: the same instant the
+ * pipeline seeked to before estimating it, so picture and skeleton are the same frame.
+ * (The middle of the frame, used before, lands on the next frame about 1 seek in 30.)
+ */
+export function poseSeekTime(index: number, fps: number): number {
+  return Math.max(0, index) / fps + SEEK_OFFSET_S
 }
 
 /** Start time of the frame that contains `t`; `t` itself when there is no grid. */
