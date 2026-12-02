@@ -1,6 +1,8 @@
 // Theme cards of a phrase attempt (Review). Same `.metric` card as the relevé measures:
 // value + unit, confidence badge in words, a hatched reason when there is no value, and
 // "What does this mean?". The dancer's focus themes come first; "Focus" pins up to three.
+// "Watch this moment" (Review only) loops the part of this attempt where the theme's
+// movement happens (moments.ts); while it loops the same button reads "Stop loop".
 
 import type { ReactNode } from 'react'
 import type { CameraView } from '../../../data/schema'
@@ -8,6 +10,7 @@ import type { PhraseResult } from '../../../metrics/phrase'
 import { CompactGap, ConfBadge, Icon, InfoDisclosure } from '../../components'
 import { NO_VALUE } from '../../format'
 import { COMPACT_REASONS, COMPACT_TEXT, orderThemes, readTheme, themeDifference, type ThemeKey, type ThemeReading } from './model'
+import { momentCaption, type ThemeMoment } from './moments'
 import './phrase.css'
 import { ValueUnit } from '../../components/ValueUnit'
 
@@ -25,9 +28,16 @@ export interface ThemeCardsProps {
   narrow: boolean
   /** Under each explanation: a link to ask Mika about this attempt. */
   askHref?: string
+  /** Where each theme's movement happens in this attempt; a card without one has no "Watch this moment". */
+  moments?: Partial<Record<ThemeKey, ThemeMoment>>
+  /** The theme whose moment is looping now. */
+  watching?: ThemeKey | null
+  /** Omit to hide "Watch this moment" (no stage to play it on). */
+  onWatch?(moment: ThemeMoment): void
+  onStopWatch?(): void
 }
 
-export function ThemeCards({ phrase, view, focus, onToggleFocus, focusBusy, other, detail, narrow, askHref }: ThemeCardsProps) {
+export function ThemeCards({ phrase, view, focus, onToggleFocus, focusBusy, other, detail, narrow, askHref, moments, watching, onWatch, onStopWatch }: ThemeCardsProps) {
   const order = orderThemes(focus)
   const readings = order.map((k) => readTheme(phrase, k, view))
   const compact = (r: ThemeReading) => r.value === null && r.reasonCode !== null && COMPACT_REASONS.has(r.reasonCode)
@@ -52,6 +62,10 @@ export function ThemeCards({ phrase, view, focus, onToggleFocus, focusBusy, othe
               delta={delta}
               detail={detail}
               askHref={askHref}
+              moment={onWatch ? (moments?.[r.key] ?? null) : null}
+              watching={watching === r.key}
+              onWatch={onWatch}
+              onStopWatch={onStopWatch}
             />
           )
         })}
@@ -72,9 +86,13 @@ interface ThemeCardProps {
   delta: ReactNode
   detail: boolean
   askHref?: string
+  moment?: ThemeMoment | null
+  watching?: boolean
+  onWatch?(moment: ThemeMoment): void
+  onStopWatch?(): void
 }
 
-export function ThemeCard({ reading: r, focused, focusFull, focusBusy, onToggleFocus, delta, detail, askHref }: ThemeCardProps) {
+export function ThemeCard({ reading: r, focused, focusFull, focusBusy, onToggleFocus, delta, detail, askHref, moment, watching, onWatch, onStopWatch }: ThemeCardProps) {
   const none = r.value === null
   const cls = ['metric', 'v2-phr-card', none ? 'is-none' : r.confidence === 'low' ? 'is-low' : ''].filter(Boolean).join(' ')
   const reason = r.reason ?? (r.notes.length ? r.notes.join(' ') : null)
@@ -92,6 +110,22 @@ export function ThemeCard({ reading: r, focused, focusFull, focusBusy, onToggleF
       {!none && delta && <p className="metric-delta">{delta}</p>}
       {reason && <p className="reason hatch">{reason}</p>}
       {r.viewNote && <p className="v2-phr-view">{r.viewNote}</p>}
+      {!none && moment && onWatch && (
+        <div className="v2-phr-watch">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            aria-pressed={!!watching}
+            aria-label={watching ? `Stop loop: ${r.info.label}` : `Watch this moment: ${r.info.label}, ${momentCaption(moment)}`}
+            title={watching ? undefined : 'Plays only this part of the attempt, again and again'}
+            onClick={() => (watching ? onStopWatch?.() : onWatch(moment))}
+          >
+            <Icon name={watching ? 'pause' : 'play'} size={14} />
+            {watching ? 'Stop loop' : 'Watch this moment'}
+          </button>
+          <span className="t-caption">{momentCaption(moment)}</span>
+        </div>
+      )}
       {detail && r.details.length > 0 && (
         <ul className="v2-phr-details">
           {r.details.map((d) => (

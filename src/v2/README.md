@@ -329,6 +329,19 @@ themes (`left_right_labels_uncertain`) and mark events `side_uncertain`.
   `definition_changed`. Re-processing needs the clip (Import → "Process it again").
 - `pages/phrase/PhraseTimeline.tsx`: the event strip (Review under the stage, Compare for A and B);
   a click seeks the clock. `ThemeCards.tsx` (Review), `PhraseDifferences.tsx` (Compare).
+- **Watch this moment** (Review theme cards, mentor request): `pages/phrase/moments.ts`
+  (`themeMoments`, pure, tested in `moments.test.ts`) gives each measured theme a window of THIS
+  attempt: knee tracking = the longest plié event; circle completion = the largest stored circle;
+  head use = the largest neck-angle change within 2 s (the p5–p95 frames can be far apart);
+  spinal alignment & contraction = the longest run at or above the curve's p95, widened to the
+  fold (tilt event) that holds its peak; distal expansion = the longest run at or above p90 of
+  `distalSize`; head leads the arms = the paired start (`headLead`) whose latency is closest to
+  the value, until 0.7 s after the later start; foot alignment = the longest run with both feet
+  down. Keypoint themes are recomputed on `capRelabeled(series)` with the stored leg length.
+  Windows are padded 0.5 s, 1.5–5 s long, kept inside the processed frames. Review seeks, plays
+  and sets `clock.setLoop` (`MomentLoop`); "Stop loop" (card or the bar under the transport)
+  releases it and pauses, moving the playhead outside the window (`leftMoment`) or turning on
+  "Loop phase" ends it. Not in Compare (its clock is A's, B is time-mapped).
 - Compare lines two phrase attempts up on matched events (`alignPhrases` in
   `src/metrics/phraseAlign.ts` → `buildEventTimeMap` in `compare/align.ts`).
 - Progress (`progress/phraseModel.ts`, `PhraseProgress.tsx`) and the Dashboard

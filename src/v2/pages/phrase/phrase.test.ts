@@ -164,6 +164,24 @@ describe('focus themes', () => {
     expect(html).toContain('no plié in this clip')
     expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(JUDGEMENT)
   })
+
+  it('“Watch this moment” only on cards with a value and a window, and only with a stage to play it', () => {
+    const phrase = result({ neck_range: 50, arm_reach: 1.3 })
+    const moments = {
+      neck_range: { key: 'neck_range' as const, start: 3.2, end: 5, what: 'Largest head movement' },
+      // A window for a theme without a value is never offered.
+      knee_over_toes: { key: 'knee_over_toes' as const, start: 1, end: 3, what: 'The plié' },
+    }
+    const base = { phrase, view: 'diagonal' as const, focus: [], detail: false, narrow: false, moments }
+    const html = renderToStaticMarkup(createElement(ThemeCards, { ...base, onWatch: () => undefined }))
+    expect(html.match(/Watch this moment</g)).toHaveLength(1)
+    expect(html).toContain('Largest head movement · 3.2–5.0 s')
+    expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(JUDGEMENT)
+    expect(renderToStaticMarkup(createElement(ThemeCards, base))).not.toContain('Watch this moment')
+    const looping = renderToStaticMarkup(createElement(ThemeCards, { ...base, onWatch: () => undefined, watching: 'neck_range' }))
+    expect(looping).toContain('Stop loop')
+    expect(looping).toContain('aria-pressed="true"')
+  })
 })
 
 describe('events on the timeline', () => {
