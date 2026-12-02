@@ -203,7 +203,7 @@ export function SyncedStage(props: SyncedStageProps) {
   const frame = series ? frameAt(series, local) : undefined
   // The pill shows the time of the frame that is drawn.
   const shown = fps > 0 ? Math.min(frameIndex(local, fps) / fps, end) : Math.min(local, end)
-  const ghostFrame = ghost ? frameAt(ghost.series, (ghost.toLocal ?? identity)(time)) : undefined
+  const ghostFrame = ghost && ghostSeries ? frameAt(ghostSeries, (ghost.toLocal ?? identity)(time)) : undefined
   const phase = phaseAt(phases as PhaseSpan[] | null | undefined, local)
   // FR-3.2.7: outside the processed part of a trimmed clip there is simply no pose.
   const outsideTrim = !!series?.trim && frame === null && series.frames.length > 0 &&
