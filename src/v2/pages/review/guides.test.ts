@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { headTrunk } from '../../../metrics/expressive'
 import { dancerLandmarks, NEUTRAL } from '../../../metrics/testing/syntheticDancer'
 import { LM, type Landmark, type PoseFrame, type PoseSeries } from '../../../pose/types'
-import { armLengths, feetText, guideReadings, kneeText, reachText } from './guides'
+import { distalSize } from '../../../metrics/expressive'
+import { clipLegLength, feetText, guideReadings, kneeText, reachText } from './guides'
 
 const RAD = Math.PI / 180
 
@@ -28,7 +29,7 @@ const series = (w: Landmark[]): PoseSeries => ({ fps: 30, durationS: 1 / 30, wid
 describe('guideReadings', () => {
   it('uses the measurement formulas: torso lean, head, knees, feet', () => {
     const upright = pose({}, 20)
-    const g = guideReadings(frame(upright), armLengths(series(upright)))
+    const g = guideReadings(frame(upright), clipLegLength(series(upright)))
     expect(g.trunk).toBeCloseTo(0, 5)
     expect(g.head).toBeCloseTo(20, 5)
     // Same value as the neck series the phrase theme reads.
@@ -38,25 +39,26 @@ describe('guideReadings', () => {
     expect(g.knees).toEqual({ left: null, right: null })
 
     const lean = pose({ trunkDeg: 12 })
-    expect(guideReadings(frame(lean), { left: null, right: null }).trunk).toBeCloseTo(12, 5)
+    expect(guideReadings(frame(lean), null).trunk).toBeCloseTo(12, 5)
 
     const plie = pose({ plie: { bendDeg: 60, devDeg: 10 } })
-    const k = guideReadings(frame(plie), { left: null, right: null }).knees
+    const k = guideReadings(frame(plie), null).knees
     expect(Math.abs(k.left!)).toBeCloseTo(10, 3)
     expect(Math.abs(k.right!)).toBeCloseTo(10, 3)
   })
 
-  it('arm reach is in the clip’s arm lengths, from the middle of the shoulders', () => {
+  it('distal expansion is the per-frame value of the phrase theme, in the clip’s leg length', () => {
     const w = pose()
-    const arm = armLengths(series(w))
-    expect(arm.right).toBeCloseTo(0.6, 8)
-    const g = guideReadings(frame(w), arm)
-    // Right wrist 0.18 + 0.6 m from the middle of the shoulders, arm 0.6 m.
-    expect(g.arms.right).toBeCloseTo(0.78 / 0.6, 8)
+    const leg = clipLegLength(series(w))
+    expect(leg).not.toBeNull()
+    const g = guideReadings(frame(w), leg)
+    expect(g.arms).not.toBeNull()
+    expect(g.arms).toBeCloseTo(distalSize(w, leg) as number, 10)
+    expect(guideReadings(frame(w), null).arms).toBeNull()
   })
 
   it('a frame without a pose has no guides', () => {
-    expect(guideReadings(null, { left: 1, right: 1 })).toEqual({ trunk: null, head: null, knees: { left: null, right: null }, arms: { left: null, right: null }, feet: null })
+    expect(guideReadings(null, 1)).toEqual({ trunk: null, head: null, knees: { left: null, right: null }, arms: null, feet: null })
   })
 })
 
@@ -68,6 +70,6 @@ describe('guide labels', () => {
     expect(feetText(12)).toBe('12° apart')
     expect(feetText(-4)).toBe('4° towards each other')
     expect(feetText(0.2)).toBe('parallel')
-    expect(reachText(1.234)).toBe('1.23×')
+    expect(reachText(1.234)).toBe('1.23× leg')
   })
 })

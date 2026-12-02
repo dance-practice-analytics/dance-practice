@@ -83,6 +83,63 @@ export class OneEuroFilter {
   }
 }
 
+/**
+ * Undoes a OneEuroFilter with the same parameters: given the filter's OUTPUT samples it
+ * returns the input samples that produced them. The filter is a deterministic recursion
+ * on known values (its previous output, the filtered speed and the time step), so each
+ * input can be solved for exactly, up to the rounding of the stored output.
+ *
+ * Used by the display track (display.ts) to recover the raw image landmarks from the
+ * stored, causally smoothed ones. Converges in a few fixed-point steps for the image
+ * parameters (beta 0.007 per frame-width/s: the cutoff barely depends on the input);
+ * not meant for large beta.
+ */
+export class OneEuroInverse {
+  private readonly params: OneEuroParams
+  private prevT: number | null = null
+  private prevOut = 0
+  private prevDx = 0
+
+  constructor(params: Partial<OneEuroParams> = {}) {
+    this.params = { ...ONE_EURO_DEFAULTS, ...params }
+  }
+
+  reset() {
+    this.prevT = null
+    this.prevOut = 0
+    this.prevDx = 0
+  }
+
+  /** The filter input at time `t` whose output was `out`. */
+  unfilter(out: number, t: number): number {
+    if (this.prevT === null || t <= this.prevT) {
+      // The filter passed this sample through unchanged and started over.
+      this.prevT = t
+      this.prevOut = out
+      this.prevDx = 0
+      return out
+    }
+    const { minCutoff, beta, dCutoff } = this.params
+    const dt = t - this.prevT
+    const aD = alpha(dCutoff, dt)
+    const y = out - this.prevOut
+    const speed = (u: number) => this.prevDx + aD * (u / dt - this.prevDx)
+    // out = prevOut + alpha(cutoff(u)) * u, with u = input - prevOut: solve for u.
+    let u = y / alpha(minCutoff, dt)
+    for (let i = 0; i < 50; i++) {
+      const next = y / alpha(minCutoff + beta * Math.abs(speed(u)), dt)
+      const done = Math.abs(next - u) <= 1e-12 * (1 + Math.abs(u))
+      u = next
+      if (done) break
+    }
+    const input = this.prevOut + u
+    this.prevDx = speed(u)
+    this.prevT = t
+    this.prevOut = out
+    return input
+  }
+}
+
 const AXES = ['x', 'y', 'z'] as const
 
 /** Filters the x/y/z tracks of one landmark set (image or world) across frames. */

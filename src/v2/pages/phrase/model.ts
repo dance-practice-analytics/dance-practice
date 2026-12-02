@@ -7,15 +7,20 @@
 // and the dancer picks their own focus.
 
 import type { CameraView } from '../../../data/schema'
+import { CONFIDENCE_HIGH, CONFIDENCE_MEDIUM } from '../../../metrics/engine'
+import type { ConfidenceLevel } from '../../../metrics/types'
 import type { EventKind } from '../../../metrics/events'
 import {
+  DEPTH_LIMITED,
   isPhraseResult,
   THEME_KEYS,
   type PhraseEventOut,
   type PhraseNote,
   type PhraseNullReason,
   type PhraseResult,
+  type ThemeConfidence,
   type ThemeKey,
+  themeOutdated,
 } from '../../../metrics/phrase'
 import { formatNumber, formatTimecode, NO_VALUE } from '../../format'
 
@@ -28,7 +33,7 @@ export interface ThemeInfo {
   label: string
   /** Shown after the value. */
   unit: string
-  /** Compact unit for difference sentences ('°', ' s', ' arm lengths'). */
+  /** Compact unit for difference sentences ('°', ' s', ' leg lengths'). */
   unitShort: string
   decimals: number
   /** "What is this?" — plain words, what is measured and how to read the sign. */
@@ -45,16 +50,18 @@ export interface ThemeInfo {
 }
 
 export const THEMES: Record<ThemeKey, ThemeInfo> = {
+  // Labels follow the study poster's Body Action Taxonomy (mentor item 11); keys stay as stored.
+  // Not measured yet: "Shoulder awareness (long neck)" has no theme.
   knee_over_toes: {
     key: 'knee_over_toes',
-    label: 'Knees over toes in plié',
+    label: 'Knee tracking (over toes)',
     unit: '°',
     unitShort: '°',
     decimals: 1,
     about:
       'In each plié (both feet on the floor, knees bent), the angle seen from above between where the knee points and where the foot points. 0° means the knee is over the line of the foot; a positive value means the knee is inside that line (towards the other leg), a negative value outside. Median of both legs over every plié frame.',
     bestViews: ['front', 'diagonal'],
-    viewNote: 'Best seen from the front or the diagonal. It depends on depth, which one camera can’t see reliably, so it is always marked low camera visibility: read it as rough.',
+    viewNote: 'Best seen from the front or the diagonal. It depends on depth, which one camera can’t see reliably, so read it as rough.',
     more: 'more towards the inside of the foot line',
     less: 'more towards the outside of the foot line',
     sign: (v) => (Math.abs(v) < 0.05 ? 'knee over the foot line' : v > 0 ? 'knee inside the foot line' : 'knee outside the foot line'),
@@ -75,7 +82,7 @@ export const THEMES: Record<ThemeKey, ThemeInfo> = {
   },
   neck_range: {
     key: 'neck_range',
-    label: 'Neck movement range',
+    label: 'Head use (release & flow)',
     unit: '°',
     unitShort: '°',
     decimals: 0,
@@ -88,7 +95,7 @@ export const THEMES: Record<ThemeKey, ThemeInfo> = {
   },
   upper_body_curve: {
     key: 'upper_body_curve',
-    label: 'Upper-body curve',
+    label: 'Spinal alignment & contraction',
     unit: '°',
     unitShort: '°',
     decimals: 0,
@@ -101,16 +108,16 @@ export const THEMES: Record<ThemeKey, ThemeInfo> = {
   },
   arm_reach: {
     key: 'arm_reach',
-    label: 'Distal expansion (arm reach)',
-    unit: 'arm lengths',
-    unitShort: ' arm lengths',
+    label: 'Distal expansion (dancing bigger)',
+    unit: 'leg lengths',
+    unitShort: ' leg lengths',
     decimals: 2,
     about:
-      'How far the movement expands out through the hands: the distance from the middle of the shoulders to the wrists, in arm lengths (90th percentile over the clip, mean of both arms). Above 1 means the shoulders travel with the reach.',
-    bestViews: ['front', 'diagonal'],
-    viewNote: 'Best seen from the front or the diagonal.',
-    more: 'further',
-    less: 'less far',
+      'How far your hands and feet travel out from the centre of your pelvis across the whole phrase: in every frame, the average distance of both wrists and both ankles from the pelvis, in your own leg lengths (so body size doesn’t change it). The value is the typical (median) size over the phrase. Standing tall with the arms by your sides is about 0.6 to 0.7; reaching the arms out or overhead makes it larger, folding the arms or legs in (a retiré, a deep plié) makes it smaller. A straight leg counts the same lifted or standing.',
+    bestViews: ['diagonal', 'front'],
+    viewNote: 'Best seen from the diagonal or the front. Reaches towards or away from the camera rely on the pose model’s depth estimate.',
+    more: 'larger',
+    less: 'smaller',
   },
   circle_completion: {
     key: 'circle_completion',
@@ -121,20 +128,20 @@ export const THEMES: Record<ThemeKey, ThemeInfo> = {
     about:
       'The largest circle an arm or a leg drew around its shoulder or hip, as the angle swept (360° is a full circle). Closure says how far the end of that circle was from its start, in limb lengths (0 = back where it started).',
     bestViews: ['diagonal', 'front'],
-    viewNote: 'Best seen from the diagonal or the front. It depends on depth, which one camera can’t see reliably, so it is always marked low camera visibility: read it as rough.',
+    viewNote: 'Best seen from the diagonal or the front. It depends on depth, which one camera can’t see reliably, so read it as rough.',
     more: 'more',
     less: 'less',
   },
   parallel_feet: {
     key: 'parallel_feet',
-    label: 'Parallel feet',
+    label: 'Foot alignment (parallel)',
     unit: '°',
     unitShort: '°',
     decimals: 1,
     about:
       'While both feet are on the floor, the angle seen from above between where the two feet point. 0° means parallel; a positive value means the toes point apart, a negative value that they point towards each other. Median over every frame with both feet down.',
     bestViews: ['diagonal', 'side'],
-    viewNote: 'Best seen from the diagonal. It depends on depth, which one camera can’t see reliably, so it is always marked low camera visibility: read it as rough.',
+    viewNote: 'Best seen from the diagonal. It depends on depth, which one camera can’t see reliably, so read it as rough.',
     more: 'more apart at the toes',
     less: 'more towards each other at the toes',
     sign: (v) => (Math.abs(v) < 0.05 ? 'feet parallel' : v > 0 ? 'toes apart' : 'toes towards each other'),
@@ -208,7 +215,13 @@ function details(key: ThemeKey, parts: Record<string, number | string | null>): 
     case 'upper_body_curve':
       return [`Most arched (5th percentile) ${n('p5_deg', 0, '°')}`, `In the picture: ${n('picture_p95_deg', 0, '°')} (depends on the view)`]
     case 'arm_reach':
-      return [`Left ${n('left_p90', 2)} · right ${n('right_p90', 2)} arm lengths`, `Arm straight for ${n('left_extended_s', 1, ' s')} (left) · ${n('right_extended_s', 1, ' s')} (right)`]
+      return [
+        `Biggest moments ${n('p90', 2)} · most condensed ${n('p10', 2)} leg lengths (90th and 10th percentile)`,
+        `Hands ${n('hands_median', 2)} · feet ${n('feet_median', 2)} leg lengths from the pelvis (medians)`,
+        `Larger than your own standing size (${n('standing_size', 2)}) for ${n('expanded_s', 1, ' s')}${
+          typeof parts.expanded_share === 'number' ? ` (${Math.round((parts.expanded_share as number) * 100)}% of the measured frames)` : ''
+        }`,
+      ]
     case 'circle_completion': {
       const limb = typeof parts.limb === 'string' ? parts.limb.replace('_', ' ') : 'limb'
       const plane = typeof parts.plane === 'string' ? `${parts.plane} plane` : ''
@@ -219,9 +232,14 @@ function details(key: ThemeKey, parts: Record<string, number | string | null>): 
   }
 }
 
+/** Shown for a theme whose definition changed after the clip was processed (THEME_DEFINED_IN). */
+export const OUTDATED_TEXT = 'Measured with an earlier definition; process this clip again to see this.'
+
 export function readTheme(phrase: PhraseResult | null, key: ThemeKey, view?: CameraView | null): ThemeReading {
   const info = THEMES[key]
-  const t = phrase?.themes?.[key]
+  // A value of an earlier definition (e.g. arm reach before mt2-phrase-0.5.0) is never shown or compared as this one.
+  const outdated = !!phrase && themeOutdated(phrase.version, key)
+  const t = outdated ? undefined : phrase?.themes?.[key]
   const value = t && typeof t.value === 'number' && Number.isFinite(t.value) ? t.value : null
   const reasonCode = value === null ? ((t?.confidence.reason as PhraseNullReason | undefined) ?? null) : null
   const shown = value === null ? null : roundTo(value, info.decimals)
@@ -231,12 +249,14 @@ export function readTheme(phrase: PhraseResult | null, key: ThemeKey, view?: Cam
     value,
     shown,
     text: shown === null ? NO_VALUE : formatNumber(shown, info.decimals),
-    confidence: value === null ? 'none' : (t?.confidence.level ?? 'low'),
+    confidence: value === null ? 'none' : clipVisibility(key, t?.confidence),
     reason:
       value === null
         ? reasonCode
           ? PHRASE_NULL_TEXT[reasonCode]
-          : phrase && !t
+          : outdated
+            ? OUTDATED_TEXT
+            : phrase && !t
             ? // Computed before this theme existed (e.g. parallel feet, mt2-phrase-0.4.0).
               'Added after this clip was processed; process it again to see this.'
             : phrase
@@ -246,9 +266,25 @@ export function readTheme(phrase: PhraseResult | null, key: ThemeKey, view?: Cam
     reasonCode,
     notes: (t?.confidence.notes ?? []).map((n) => PHRASE_NOTE_TEXT[n] ?? n),
     signText: shown !== null && info.sign ? info.sign(shown) : null,
-    details: t ? details(key, t.parts ?? {}) : [],
+    // No value (e.g. under 1 s of usable frames): no detail numbers either.
+    details: t && value !== null ? details(key, t.parts ?? {}) : [],
     viewNote: view && !info.bestViews.includes(view) ? `${info.viewNote} This clip is from the ${view}.` : null,
   }
+}
+
+const LOWER: Record<ConfidenceLevel, ConfidenceLevel> = { high: 'medium', medium: 'low', low: 'low' }
+
+/**
+ * How well the body was seen in this clip for a theme. Depth-limited themes are always stored as
+ * low, so their level is recomputed from the score (every dancer screen and the AI payload use this same rule).
+ */
+export function clipVisibility(key: ThemeKey, conf: ThemeConfidence | undefined): ConfidenceLevel {
+  if (!conf) return 'low'
+  if (!DEPTH_LIMITED.has(key)) return conf.level
+  const score = typeof conf.score === 'number' && Number.isFinite(conf.score) ? conf.score : 0
+  let level: ConfidenceLevel = score >= CONFIDENCE_HIGH ? 'high' : score >= CONFIDENCE_MEDIUM ? 'medium' : 'low'
+  if (conf.notes?.includes('left_right_labels_uncertain')) level = LOWER[level]
+  return level
 }
 
 /** Focus themes first (in the dancer's order), then the rest in catalogue order. */
@@ -275,7 +311,7 @@ export interface ThemeDifference {
   sentence: string
 }
 
-/** "B reaches 0.08 arm lengths further than A" — or why it isn't compared. Never better/worse. */
+/** "B’s distal expansion is 0.08 leg lengths larger than A’s" — or why it isn't compared. Never better/worse. */
 export function themeDifference(key: ThemeKey, a: ThemeReading, b: ThemeReading, names = { a: 'A', b: 'B' }): ThemeDifference {
   const info = THEMES[key]
   if (a.shown === null || b.shown === null) {
@@ -295,7 +331,7 @@ export function themeDifference(key: ThemeKey, a: ThemeReading, b: ThemeReading,
       sentence = `${names.b}: the head starts ${size} ${word} than in ${names.a}.`
       break
     case 'arm_reach':
-      sentence = `${names.b} reaches ${size} ${word} than ${names.a}.`
+      sentence = `${names.b}’s distal expansion is ${size} ${word} than ${names.a}’s.`
       break
     case 'circle_completion':
       sentence = `${names.b}’s largest circle sweeps ${size} ${word} than ${names.a}’s.`

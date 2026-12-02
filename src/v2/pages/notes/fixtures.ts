@@ -4,7 +4,7 @@
 import type { SessionSummary } from '../../../data/repo'
 import type { AttemptMetricsRow, CameraView, MovementType } from '../../../data/schema'
 import type { ConfidenceLevel, MetricKey, NullReason, Phase } from '../../../metrics/types'
-import { THEME_KEYS, type PhraseEventOut, type PhraseNote, type PhraseNullReason, type PhraseResult, type ThemeKey } from '../../../metrics/phrase'
+import { PHRASE_ALGORITHM_VERSION, THEME_KEYS, type PhraseEventOut, type PhraseNote, type PhraseNullReason, type PhraseResult, type ThemeKey } from '../../../metrics/phrase'
 import type { AttemptView } from '../../data'
 
 const KEYS: MetricKey[] = ['trunk_inclination_deg', 'pelvis_ankle_offset_norm', 'balance_duration_s', 'knee_tracking_dev_deg', 'turn_count']
@@ -76,7 +76,7 @@ export function phraseResult(themes: Partial<Record<ThemeKey, ThemeSpec>>, event
         : { value: s.value, parts: { secret_part: 'S07' }, confidence: { level: s.level ?? 'high', score: 0.9, ...(s.notes ? { notes: s.notes } : {}) } }
   }
   return {
-    version: 'mt2-phrase-0.1.0',
+    version: PHRASE_ALGORITHM_VERSION,
     duration_s: 12.4,
     tracked_share: 0.97,
     label_doubt_share: 0,

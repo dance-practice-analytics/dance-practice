@@ -2,8 +2,24 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { attempt, session } from '../notes/fixtures'
-import { ProgressChart } from './ProgressChart'
-import { buildProgress, CHART, chartGeometry, dateBounds, defaultMovement, niceCeil, sessionNames, stepDecimals, tableRows, tickLabel, yRange } from './model'
+import { THEME_KEYS, THEMES } from '../phrase/model'
+import { ProgressChart, ProgressLegend } from './ProgressChart'
+import {
+  axisTitle,
+  axisTitleLines,
+  buildProgress,
+  CHART,
+  chartGeometry,
+  dateBounds,
+  defaultMovement,
+  metricAxisTitle,
+  niceCeil,
+  sessionNames,
+  stepDecimals,
+  tableRows,
+  tickLabel,
+  yRange,
+} from './model'
 
 const NOW = new Date('2026-11-15T12:00:00')
 
@@ -260,10 +276,14 @@ describe('ProgressChart', () => {
     expect(html).toContain('aria-label="Torso lean, Hold. Session medians')
   })
 
-  it('draws 7 solid dots, 1 hollow dashed dot, 2 gap marks and 3 median ticks', () => {
+  it('draws 7 solid dots, 1 hollow dashed dot and 3 median ticks; the 2 attempts without a value get no mark', () => {
     expect(html.match(/<circle[^>]*fill="var\(--text-2\)"/g)).toHaveLength(7)
     expect(html.match(/<circle[^>]*stroke-dasharray="2 2"/g)).toHaveLength(1)
-    expect(html.match(/l8 8M/g)).toHaveLength(2)
+    expect(html.match(/<circle/g)).toHaveLength(8)
+    // No cross, no path other than the median line, and no 'no value' tooltip.
+    expect(html).not.toMatch(/l8 8M/)
+    expect(html.match(/<path/g)).toHaveLength(1)
+    expect(html).not.toContain('no value')
     expect(html.match(/stroke-width="3"/g)).toHaveLength(3)
     // Only the partly processed session has a dashed tick.
     expect(html.match(/stroke-dasharray="7 4"/g)).toHaveLength(1)
@@ -273,6 +293,77 @@ describe('ProgressChart', () => {
     expect(html).not.toMatch(/#[0-9a-fA-F]{3,6}\b/)
     expect(html).toContain('>Session 4<')
     expect(html).toContain('>Nov 11 · partial<')
-    expect(html).toContain('>10°<')
+    // Plain numbers on the ticks: the unit is in the axis title.
+    expect(html).toContain('>10<')
+    expect(html).not.toContain('>10°<')
+  })
+
+  it('names the measurement and its unit in a rotated y-axis title left of the tick labels', () => {
+    const titles = [...html.matchAll(/<text class="v2-prog-axis-title" transform="translate\(([\d.]+) ([\d.]+)\) rotate\(-90\)"[^>]*>([^<]*)<\/text>/g)]
+    expect(titles.map((m) => m[3])).toEqual(['Torso lean (°)'])
+    const x = Number(titles[0][1])
+    expect(x).toBeLessThan(CHART.left - 6 - 4 * 6.6)
+    expect(Number(titles[0][2])).toBe((CHART.top + CHART.bottom) / 2)
+    expect(html).toMatch(/font-size="11" fill="var\(--text-2\)">Torso lean/)
+    // Tick labels end just left of the plot.
+    expect(html).toContain(`x="${CHART.left - 6}"`)
+    expect(html).toMatch(/text-anchor="end">2\.5</)
+  })
+
+  it('wraps a long title into two lines, the unit on the second, in the small and the large chart', () => {
+    const hips = view.panels.find((p) => p.key === 'pelvis_ankle_offset_norm')!
+    const small = renderToStaticMarkup(createElement(ProgressChart, { panel: hips, sessions: view.sessions }))
+    const titleTexts = (h: string) => [...h.matchAll(/class="v2-prog-axis-title"[^>]*>([^<]*)</g)].map((m) => m[1])
+    expect(titleTexts(small)).toEqual(['Hips over your foot', '(% of leg length)'])
+    const large = renderToStaticMarkup(createElement(ProgressChart, { panel: hips, sessions: view.sessions, large: true }))
+    expect(titleTexts(large)).toEqual(['Hips over your foot', '(% of leg length)'])
+    const trunkLarge = renderToStaticMarkup(createElement(ProgressChart, { panel, sessions: view.sessions, large: true }))
+    expect(titleTexts(trunkLarge)).toEqual(['Torso lean (°)'])
+    expect(trunkLarge).toMatch(/font-size="12" fill="var\(--text-2\)">Torso lean/)
+  })
+
+  it('numbers every attempt on the large attempts axis but draws no mark for one without a value', () => {
+    const large = renderToStaticMarkup(createElement(ProgressChart, { panel, sessions: view.sessions, options: { x: 'attempts' }, large: true }))
+    expect(large.match(/<circle/g)).toHaveLength(8)
+    expect(large).not.toMatch(/l8 8M/)
+    expect(large).toContain('a number without a dot is an attempt without a value')
+  })
+})
+
+describe('ProgressLegend', () => {
+  const html = renderToStaticMarkup(createElement(ProgressLegend))
+
+  it('lists attempt, low camera visibility and session median, without "Not measurable"', () => {
+    expect(html).toContain('Attempt')
+    expect(html).toContain('Low camera visibility')
+    expect(html).toContain('Session median')
+    expect(html).not.toMatch(/not measurable/i)
+    expect(html).not.toMatch(/l8 8|l-8 8/)
+  })
+})
+
+describe('axis titles', () => {
+  it('names each relevé and pirouette measurement with its unit', () => {
+    expect(view.panels.map((p) => p.axis.title)).toEqual(['Torso lean (°)', 'Hips over your foot (% of leg length)', 'Time on relevé (s)', 'Knee over toes (°)', 'Parallel feet (°)'])
+    expect(metricAxisTitle('turn_count')).toBe('Turns (count)')
+  })
+
+  it('drops the aside of a theme name and adds its unit', () => {
+    expect(axisTitle(THEMES.arm_reach.label, THEMES.arm_reach.unit)).toBe('Distal expansion (leg lengths)')
+    expect(axisTitle(THEMES.head_lead.label, THEMES.head_lead.unit)).toBe('Head leads the arms (s)')
+    expect(axisTitle(THEMES.circle_completion.label, THEMES.circle_completion.unit)).toBe('Circle completion (° swept)')
+    expect(axisTitle('Turns', '')).toBe('Turns')
+  })
+
+  it('splits a long title at the unit, else at a space, never past two lines', () => {
+    expect(axisTitleLines('Torso lean (°)', 19)).toEqual(['Torso lean (°)'])
+    expect(axisTitleLines('Distal expansion (leg lengths)', 19)).toEqual(['Distal expansion', '(leg lengths)'])
+    expect(axisTitleLines('Knees over toes in plié (°)', 19)).toEqual(['Knees over toes in', 'plié (°)'])
+    expect(axisTitleLines('Distal expansion (leg lengths)', 34)).toEqual(['Distal expansion (leg lengths)'])
+    for (const key of THEME_KEYS) {
+      const lines = axisTitleLines(axisTitle(THEMES[key].label, THEMES[key].unit), CHART.titleChars)
+      expect(lines.length).toBeLessThanOrEqual(2)
+      for (const l of lines) expect(l.length).toBeLessThanOrEqual(CHART.titleChars)
+    }
   })
 })

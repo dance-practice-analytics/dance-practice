@@ -5,7 +5,7 @@
 
 import { SUBJECT_CODE_RE, type CameraView, type MovementType } from '../../../data/schema'
 import type { AttemptView } from '../../data'
-import { isPhraseResult, THEME_KEYS } from '../../../metrics/phrase'
+import { isPhraseResult, THEME_KEYS, themeOutdated } from '../../../metrics/phrase'
 import { MOVEMENT_LABELS, readMetrics } from '../../format'
 
 /** The study plan: 12 subjects, 10 relevé balances and 5 pirouettes each. */
@@ -64,7 +64,8 @@ export const groupOf = (kind: CellKind): StatusGroup => (kind.startsWith('done')
  */
 function phraseLevels(phrase: unknown): string[] {
   if (!isPhraseResult(phrase)) return []
-  return THEME_KEYS.map((k) => phrase.themes[k]).filter((t) => t && t.value !== null).map((t) => t.confidence.level)
+  // A theme of an earlier definition (themeOutdated) is not this clip's value any more.
+  return THEME_KEYS.filter((k) => !themeOutdated(phrase.version, k)).map((k) => phrase.themes[k]).filter((t) => t && t.value !== null).map((t) => t.confidence.level)
 }
 
 export function cellKind(attempt: AttemptView, live: ReadonlySet<string> = new Set()): CellKind {

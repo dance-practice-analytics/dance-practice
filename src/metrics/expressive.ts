@@ -400,7 +400,7 @@ export function headMotion(series: PoseSeries, neck: Series, leg: number): HeadM
   }
 }
 
-// ---------- 5. distal reach ----------
+// ---------- 5. arm reach (the arm_reach theme up to mt2-phrase-0.4.0; kept for the study scripts) ----------
 
 export interface ReachSide {
   /** |wrist − shoulders-mid| / arm length: p90 and peak. */
@@ -448,6 +448,136 @@ export function armReach(series: PoseSeries): Record<Side, ReachSide> {
     }
   }
   return out
+}
+
+// ---------- 5b. distal expansion (dancing bigger), theme arm_reach since mt2-phrase-0.5.0 ----------
+//
+// Grounding: Laban's kinesphere (the space the limbs reach around the body), Bartenieff's
+// core–distal connectivity (the body expanding from its centre out through the limbs and
+// condensing back) and the contraction/expansion index of Camurri et al. (2003), here in 3D
+// on the world landmarks instead of a 2D silhouette. Per frame: the mean distance of the four
+// distal ends (both wrists, both ankles) from the centre of the pelvis, divided by the clip's
+// leg length L, so a taller or shorter body gives the same number for the same shape.
+//
+// Why the pelvis and both ankles: measured from the pelvis, a straight leg is about 1 L away
+// whether it stands or is lifted, so a leg extension neither adds nor removes size, while
+// folding the leg in (retiré, deep plié) brings the foot towards the centre and reads smaller.
+// Measured from the torso centroid instead, lifting a straight leg would read as shrinking.
+// The arms carry most of the change: hands hanging by the sides are ~0.25 L from the pelvis,
+// reaching overhead ~1.2 L.
+
+/** Distal ends: both wrists and both ankles (fingers and toes are tracked too weakly). */
+export const DISTAL_ENDS = [LM.leftWrist, LM.rightWrist, LM.leftAnkle, LM.rightAnkle] as const
+/** Every landmark a distal-expansion frame needs. */
+export const EXPANSION_LANDMARKS = [LM.leftHip, LM.rightHip, ...DISTAL_ENDS] as const
+/**
+ * A frame counts as expanded at least this far (L, mean of the four ends) above the dancer's own
+ * standing size: about one arm lifted forward or sideways to shoulder height. Smaller margins let
+ * hands held in front of the chest (bent elbows) count, which are further from the pelvis than
+ * hands hanging by the sides but are not reaching out.
+ */
+export const EXPANDED_MARGIN_L = 0.15
+/** Fewer measured frames than this many seconds: not enough to describe a phrase (null, no_valid_frames). */
+export const MIN_EXPANSION_S = 1
+
+const HANDS = [LM.leftWrist, LM.rightWrist] as const
+const FEET = [LM.leftAnkle, LM.rightAnkle] as const
+
+function meanDistance(w: Landmark[], idx: readonly number[], c: Vec3): number {
+  let s = 0
+  for (const i of idx) s += norm(sub(w[i], c))
+  return s / idx.length
+}
+
+/** One frame's size: mean distance of both wrists and both ankles from the pelvis centre, in leg lengths; null on a gap. */
+export function distalSize(w: Landmark[] | null, leg: number | null): number | null {
+  if (!leg || !(leg > 0) || !seen(w, EXPANSION_LANDMARKS)) return null
+  return meanDistance(w, DISTAL_ENDS, mid(w[LM.leftHip], w[LM.rightHip])) / leg
+}
+
+/**
+ * The dancer's own standing size (L): the value distalSize would have standing tall with the
+ * arms hanging by the sides, built from this clip's own segment lengths (medians over the
+ * frames that show them): each wrist straight below its shoulder, each ankle straight below
+ * its hip. Null when the arms or trunk were never seen.
+ */
+export function standingSize(series: PoseSeries, leg: number | null): number | null {
+  if (!leg || !(leg > 0)) return null
+  const need = [LM.leftShoulder, LM.rightShoulder, LM.leftElbow, LM.rightElbow, LM.leftWrist, LM.rightWrist, LM.leftHip, LM.rightHip]
+  const trunk: number[] = []
+  const halfSh: number[] = []
+  const halfHip: number[] = []
+  const arm: number[] = []
+  for (const f of series.frames) {
+    const w = f.world
+    if (!seen(w, need)) continue
+    trunk.push(norm(sub(mid(w[LM.leftShoulder], w[LM.rightShoulder]), mid(w[LM.leftHip], w[LM.rightHip]))))
+    halfSh.push(norm(sub(w[LM.rightShoulder], w[LM.leftShoulder])) / 2)
+    halfHip.push(norm(sub(w[LM.rightHip], w[LM.leftHip])) / 2)
+    for (const [sh, el, wr] of [
+      [LM.leftShoulder, LM.leftElbow, LM.leftWrist],
+      [LM.rightShoulder, LM.rightElbow, LM.rightWrist],
+    ] as const)
+      arm.push(norm(sub(w[sh], w[el])) + norm(sub(w[el], w[wr])))
+  }
+  const t = median(trunk)
+  const s = median(halfSh)
+  const h = median(halfHip)
+  const a = median(arm)
+  if (t === null || s === null || h === null || a === null) return null
+  const hand = Math.hypot(s, a - t)
+  const foot = Math.hypot(h, leg)
+  return (hand + foot) / 2 / leg
+}
+
+export interface DistalExpansion {
+  /** Per-frame size, L; null on a gap. */
+  size: Series
+  /** Typical size over the phrase (median), L. */
+  median: number | null
+  /** The biggest moments (90th percentile) and the most condensed ones (10th percentile), L. */
+  p90: number | null
+  p10: number | null
+  /** Median distance of the hands alone and of the feet alone from the pelvis, L. */
+  handsMedian: number | null
+  feetMedian: number | null
+  /** The dancer's own standing size (standingSize), L. */
+  standing: number | null
+  /** Share of the measured frames at least EXPANDED_MARGIN_L above `standing`, and those frames in seconds. */
+  expandedShare: number | null
+  expandedS: number | null
+  frames: number
+}
+
+export function distalExpansion(series: PoseSeries, leg: number | null): DistalExpansion {
+  const size: Series = []
+  const hands: number[] = []
+  const feet: number[] = []
+  for (const f of series.frames) {
+    const v = distalSize(f.world, leg)
+    size.push(v)
+    if (v === null) continue
+    const w = f.world as Landmark[]
+    const c = mid(w[LM.leftHip], w[LM.rightHip])
+    hands.push(meanDistance(w, HANDS, c) / (leg as number))
+    feet.push(meanDistance(w, FEET, c) / (leg as number))
+  }
+  const vals = finite(size)
+  const standing = standingSize(series, leg)
+  const expanded = standing === null ? null : vals.filter((v) => v >= standing + EXPANDED_MARGIN_L).length
+  const r2 = (x: number | null) => r(x, 100)
+  return {
+    size,
+    median: r2(median(vals)),
+    p90: r2(quantile(vals, 0.9)),
+    p10: r2(quantile(vals, 0.1)),
+    handsMedian: r2(median(hands)),
+    feetMedian: r2(median(feet)),
+    standing: r2(standing),
+    expandedShare: expanded === null || !vals.length ? null : r2(expanded / vals.length),
+    expandedS: expanded === null || !vals.length ? null : r(expanded / series.fps, 10),
+    frames: vals.length,
+  }
 }
 
 // ---------- 6. circles (trajectory closure) ----------
