@@ -6,7 +6,7 @@
 //
 // Only these columns are read: sessions (id, owner_id, movement_type, camera_view,
 // subject_id, recorded_on, created_at), attempts (id, session_id), attempt_metrics
-// (attempt_id, movement, phrase->themes) and user_preferences (focus_themes). Never a
+// (attempt_id, movement, phrase->themes, phrase->version) and user_preferences (focus_themes). Never a
 // title, a note, a label, a clip name, a path or keypoints.
 
 import {
@@ -89,12 +89,13 @@ export async function loadPhraseContext(db: Db, uid: string, attemptId: string):
     ) ?? []
   const attemptIds = attempts.map((a) => a.id)
   const rows = attemptIds.length
-    ? (must<{ attempt_id: string; movement: string; themes?: unknown; phrase?: unknown }[] | null>(
-        await db.from('attempt_metrics').select('attempt_id, movement, themes:phrase->themes').eq('owner_id', uid).in('attempt_id', attemptIds),
+    ? (must<{ attempt_id: string; movement: string; themes?: unknown; version?: unknown; phrase?: unknown }[] | null>(
+        await db.from('attempt_metrics').select('attempt_id, movement, themes:phrase->themes, version:phrase->version').eq('owner_id', uid).in('attempt_id', attemptIds),
       ) ?? [])
     : []
-  // Only the themes are read; they are put back under `phrase` for buildProgress.
-  const byAttempt = new Map<string, PhraseRowLike>(rows.map((r) => [r.attempt_id, { movement: r.movement, phrase: { themes: r.themes } }]))
+  // Only the themes and the engine version (a theme whose definition changed since is left out) are read;
+  // they are put back under `phrase` for buildProgress.
+  const byAttempt = new Map<string, PhraseRowLike>(rows.map((r) => [r.attempt_id, { movement: r.movement, phrase: { themes: r.themes, version: r.version } }]))
 
   return {
     cameraView,

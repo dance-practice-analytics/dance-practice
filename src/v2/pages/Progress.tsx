@@ -272,9 +272,10 @@ function ProgressBody(props: BodyProps) {
                 <figcaption style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
                   <span className="t-small" style={{ fontWeight: 600 }}>
                     {panel.series.info.label}
+                    {panel.phaseLabel && <span className="muted" style={{ fontWeight: 400 }}> · {panel.phaseLabel}</span>}
                   </span>
+                  {/* No badge in the corner (mentor review, change 7): the unit is in the y-axis title, the phase next to the name. */}
                   <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                    {panel.phaseLabel && <span className="tag">{panel.phaseLabel}</span>}
                     <ExpandChart
                       panel={{ ...panel, key: panel.key, title: panel.series.info.label }}
                       sessions={view.sessions}

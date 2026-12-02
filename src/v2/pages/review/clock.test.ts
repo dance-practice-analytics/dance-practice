@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { createClock, frameIndex, lastFrameIndex, snapToFrame, type Scheduler } from './clock'
+import { SEEK_OFFSET_S } from '../../../pose/frames'
+import { createClock, frameIndex, lastFrameIndex, poseSeekTime, presentedPoseIndex, snapToFrame, type Scheduler } from './clock'
 
 /** A scheduler the test advances by hand. */
 function fakeScheduler() {
@@ -41,6 +42,88 @@ describe('frame grid', () => {
     expect(snapToFrame(1.234, 0)).toBe(1.234)
     expect(lastFrameIndex(39, 30)).toBe(1169)
     expect(lastFrameIndex(0.01, 30)).toBe(0)
+  })
+})
+
+/**
+ * Simulated playback of a clip at `videoFps` whose pose was sampled at 30 fps
+ * (planFrames: sample i is the picture shown at i/30 + SEEK_OFFSET_S). For every
+ * presented frame, how far (ms) the picture the drawn sample was estimated on is from
+ * the picture on screen: negative = the skeleton shows an older picture (it trails).
+ */
+function pictureOffsets(videoFps: number, pick: (mediaTime: number) => number, rounding: 'exact' | 'ms-floor' | 'ms-ceil' = 'exact') {
+  const POSE_FPS = 30
+  const pts = (k: number) => {
+    const t = k / videoFps
+    return rounding === 'ms-floor' ? Math.floor(t * 1000) / 1000 : rounding === 'ms-ceil' ? Math.ceil(t * 1000) / 1000 : t
+  }
+  const frames = Math.round(videoFps * 10)
+  /** Video frame shown at time s: the last one whose timestamp is <= s. */
+  const shownAt = (s: number) => {
+    let k = Math.floor(s * videoFps) + 1
+    while (k > 0 && pts(k) > s + 1e-12) k--
+    return k
+  }
+  const offsets: number[] = []
+  const best: number[] = []
+  const samples = Math.floor((frames / videoFps) * POSE_FPS) - 1
+  for (let k = 1; k < frames - 2; k++) {
+    const i = Math.min(samples, pick(pts(k)))
+    offsets.push(((shownAt(i / POSE_FPS + SEEK_OFFSET_S) - k) / videoFps) * 1000)
+    let b = Infinity
+    for (let j = Math.max(0, i - 3); j <= Math.min(samples, i + 3); j++) {
+      const o = ((shownAt(j / POSE_FPS + SEEK_OFFSET_S) - k) / videoFps) * 1000
+      if (Math.abs(o) < Math.abs(b)) b = o
+    }
+    best.push(b)
+  }
+  const mean = (a: number[]) => a.reduce((s, v) => s + v, 0) / a.length
+  return {
+    meanMs: mean(offsets),
+    meanAbsMs: mean(offsets.map(Math.abs)),
+    /** Frames where a closer sample existed. */
+    worse: offsets.filter((o, n) => Math.abs(o) > Math.abs(best[n]) + 1e-6).length / offsets.length,
+    bestMeanAbsMs: mean(best.map(Math.abs)),
+  }
+}
+
+describe('which pose sample is drawn over the presented video frame', () => {
+  const OLD = (m: number) => Math.floor(m * 30 + 0.25)
+
+  it('30 fps clips: the exact picture, whatever the timestamp rounding', () => {
+    for (const r of ['exact', 'ms-floor', 'ms-ceil'] as const) {
+      expect(pictureOffsets(30, (m) => presentedPoseIndex(m, 30), r).meanAbsMs).toBe(0)
+      expect(pictureOffsets(30, OLD, r).meanAbsMs).toBe(0)
+    }
+  })
+
+  it('other frame rates: the nearest picture, where the old rule drew an older one', () => {
+    const rows: string[] = []
+    for (const vfps of [24, 25, 29.97, 50, 60]) {
+      const before = pictureOffsets(vfps, OLD, 'ms-floor')
+      const after = pictureOffsets(vfps, (m) => presentedPoseIndex(m, 30, 1 / vfps), 'ms-floor')
+      const unknownRate = pictureOffsets(vfps, (m) => presentedPoseIndex(m, 30), 'ms-floor')
+      rows.push(
+        `${vfps} fps: old mean ${before.meanMs.toFixed(1)} ms (|${before.meanAbsMs.toFixed(1)}|, ${(before.worse * 100).toFixed(0)} % frames not nearest) → ` +
+          `new ${after.meanMs.toFixed(1)} ms (|${after.meanAbsMs.toFixed(1)}|, ${(after.worse * 100).toFixed(0)} %), before the rate is known ${unknownRate.meanAbsMs.toFixed(1)}`,
+      )
+      expect(after.worse).toBe(0)
+      expect(after.meanAbsMs).toBeLessThanOrEqual(before.meanAbsMs + 1e-9)
+      expect(after.meanAbsMs).toBeCloseTo(after.bestMeanAbsMs, 6)
+      // At 24/25 fps every presented frame holds a sample: the exact picture. (At 29.97 a
+      // frame whose millisecond timestamps make it 33 ms long can fall between two samples.)
+      if (vfps <= 25) expect(after.meanAbsMs).toBe(0)
+    }
+    console.info(rows.join('\n'))
+    // The old rule trailed by a whole video frame on most frames of 29.97/24/25 fps clips.
+    for (const vfps of [24, 25, 29.97]) expect(pictureOffsets(vfps, OLD).meanMs).toBeLessThan(-20)
+  })
+
+  it('pauses on the instant the pose was estimated on', () => {
+    expect(poseSeekTime(0, 30)).toBeCloseTo(SEEK_OFFSET_S, 12)
+    expect(poseSeekTime(45, 30)).toBeCloseTo(1.5 + SEEK_OFFSET_S, 12)
+    // Drawing that paused picture picks the same sample back.
+    for (let i = 0; i < 300; i++) expect(presentedPoseIndex(Math.floor(i / 30 * 1000) / 1000, 30)).toBe(i)
   })
 })
 

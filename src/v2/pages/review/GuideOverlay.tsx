@@ -17,13 +17,14 @@ type P = { x: number; y: number }
 export interface GuideOverlayProps {
   frame: PoseFrame | null | undefined
   keys: readonly GuideKey[]
-  arm: { left: number | null; right: number | null }
+  /** The clip's leg length (clipLegLength). */
+  leg: number | null
   /** Source size in pixels (series.width/height). */
   width: number
   height: number
 }
 
-export function GuideOverlay({ frame, keys, arm, width: w, height: h }: GuideOverlayProps) {
+export function GuideOverlay({ frame, keys, leg, width: w, height: h }: GuideOverlayProps) {
   const ref = useRef<SVGSVGElement>(null)
   const [scale, setScale] = useState(1)
   useEffect(() => {
@@ -40,7 +41,7 @@ export function GuideOverlay({ frame, keys, arm, width: w, height: h }: GuideOve
   // The svg is always mounted (empty without a pose or guides) so its size stays observed.
   const im = frame?.image ?? null
   const on = new Set(im ? keys : [])
-  const g = guideReadings(frame, arm)
+  const g = guideReadings(frame, leg)
   const px = (i: number): P => ({ x: im![i].x * w, y: im![i].y * h })
   const ok = (...idx: number[]) => im !== null && idx.every((i) => im[i] && im[i].visibility >= SEEN)
   const midP = (a: P, b: P): P => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
@@ -95,14 +96,10 @@ export function GuideOverlay({ frame, keys, arm, width: w, height: h }: GuideOve
       label(`knee-${s}`, px(knee), kneeText(v), s === 'left' ? 12 : -12 - kneeText(v).length * 7, 0)
     }
   }
-  if (on.has('arms') && sm) {
-    for (const s of ['left', 'right'] as const) {
-      const v = g.arms[s]
-      const wr = s === 'left' ? LM.leftWrist : LM.rightWrist
-      if (v === null || !ok(wr)) continue
-      line(`arm-${s}`, sm, px(wr), LINE, '1 5', 2.5)
-      label(`arm-${s}`, px(wr), reachText(v), 10, -10)
-    }
+  if (on.has('arms') && hm && g.arms !== null) {
+    // Hands and feet from the centre of the pelvis: the four distances distal expansion averages.
+    for (const end of [LM.leftWrist, LM.rightWrist, LM.leftAnkle, LM.rightAnkle]) if (ok(end)) line(`reach-${end}`, hm, px(end), LINE, '1 5', 2.5)
+    label('reach', hm, `Size ${reachText(g.arms)}`, 12, 18)
   }
   if (on.has('feet') && g.feet !== null && ok(LM.leftHeel, LM.leftFootIndex, LM.rightHeel, LM.rightFootIndex)) {
     const ends: P[] = []
@@ -134,14 +131,14 @@ export function GuideOverlay({ frame, keys, arm, width: w, height: h }: GuideOve
 }
 
 /** Accessible summary of the guides on screen (read by the stage's live region when paused). */
-export function guideSummary(frame: PoseFrame | null | undefined, keys: readonly GuideKey[], arm: { left: number | null; right: number | null }): string {
-  const g = guideReadings(frame, arm)
+export function guideSummary(frame: PoseFrame | null | undefined, keys: readonly GuideKey[], leg: number | null): string {
+  const g = guideReadings(frame, leg)
   const parts: string[] = []
   for (const k of keys) {
     if (k === 'trunk' && g.trunk !== null) parts.push(`torso lean ${degText(g.trunk)}`)
     if (k === 'head' && g.head !== null) parts.push(`head ${degText(g.head)}`)
     if (k === 'knees') for (const s of ['left', 'right'] as const) if (g.knees[s] !== null) parts.push(`${s} knee ${kneeText(g.knees[s]!)}`)
-    if (k === 'arms') for (const s of ['left', 'right'] as const) if (g.arms[s] !== null) parts.push(`${s} arm reach ${reachText(g.arms[s]!)}`)
+    if (k === 'arms' && g.arms !== null) parts.push(`distal expansion ${reachText(g.arms)}`)
     if (k === 'feet' && g.feet !== null) parts.push(`feet ${feetText(g.feet)}`)
   }
   return parts.join(', ')

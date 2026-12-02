@@ -3,7 +3,7 @@
 // of the pipeline in ../../pipeline.ts.
 
 import { downloadKeypoints, saveMetrics } from '../../../data/repo'
-import { computeMetrics } from '../../../metrics/engine'
+import { computeAttempt } from '../../../metrics/attempt'
 import { decodeSeries } from '../../../pose/codec'
 import { client } from '../../auth'
 import type { AttemptView } from '../../data'
@@ -12,6 +12,7 @@ import { getCachedSeries } from '../../pipeline'
 export async function rerunMetrics(attempt: AttemptView): Promise<void> {
   const db = client()
   const series = getCachedSeries(attempt.id) ?? (await decodeSeries(await downloadKeypoints(db, attempt.id)))
-  const { movement, algorithm_version, phases, confidence, ...values } = computeMetrics(series, attempt.session.movement_type)
-  await saveMetrics(db, attempt.id, { movement, algorithm_version, phases, confidence, ...values })
+  // computeAttempt, as the pipeline: the phrase engine runs for movement 'phrase' and its result is kept.
+  const { movement, algorithm_version, phases, confidence, phrase, ...values } = computeAttempt(series, attempt.session.movement_type)
+  await saveMetrics(db, attempt.id, { movement, algorithm_version, phases, confidence, phrase, ...values })
 }

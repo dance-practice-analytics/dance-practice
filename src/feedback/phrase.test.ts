@@ -16,16 +16,19 @@ import {
   cleanFocusThemes,
   eventSummary,
   progressSessions,
+  THEME_DEFINED_IN,
   THEME_DEFINITIONS,
   THEME_KEYS,
+  themeOutdated,
   type PhrasePayload,
   type SessionMeta,
+  clipLevel,
 } from '../../supabase/functions/_shared/phrase'
 import { loadPhraseContext, type Db } from '../../supabase/functions/_shared/phraseContext'
 import { buildMikaContext } from '../../supabase/functions/mika-chat/context'
 import { handleMika, type Deps as MikaDeps, type MetricsRow } from '../../supabase/functions/mika-chat/handler'
 import { PROMPT_VERSION as MIKA_PROMPT_VERSION, SYSTEM_PROMPT as MIKA_PROMPT, buildContextBlock } from '../../supabase/functions/mika-chat/prompt'
-import { THEME_KEYS as ENGINE_THEME_KEYS, type PhraseEventOut } from '../metrics/phrase'
+import { THEME_DEFINED_IN as ENGINE_THEME_DEFINED_IN, THEME_KEYS as ENGINE_THEME_KEYS, themeOutdated as engineThemeOutdated, type PhraseEventOut } from '../metrics/phrase'
 import { chatContext, suggestedQuestions } from '../v2/pages/chat/model'
 import { phraseAttempt, phraseResult, session } from '../v2/pages/notes/fixtures'
 import { payloadFor, payloadLines, phraseShare, progressLine, sentCount } from '../v2/pages/notes/model'
@@ -258,6 +261,35 @@ describe('phrase constants', () => {
     expect([...PHRASE_THEME_KEYS]).toEqual([...ENGINE_THEME_KEYS])
     expect([...THEME_KEYS]).toEqual([...ENGINE_THEME_KEYS])
     for (const k of THEME_KEYS) expect(THEME_DEFINITIONS[k].name).toBe(THEMES[k].label)
+    expect(THEME_DEFINITIONS.arm_reach.unit).toBe(THEMES.arm_reach.unit)
+    expect(THEME_DEFINED_IN).toEqual(ENGINE_THEME_DEFINED_IN)
+    for (const v of ['mt2-phrase-0.4.0', 'mt2-phrase-0.5.0', 'mt2-phrase-1.0.0', 'x', undefined]) {
+      for (const k of THEME_KEYS) expect(themeOutdated(v, k)).toBe(engineThemeOutdated(v, k))
+    }
+  })
+})
+
+describe('a theme measured with an earlier definition', () => {
+  // arm_reach before mt2-phrase-0.5.0 was the arm-only reach in arm lengths: a different measure.
+  const old = (value: number) => ({ ...phraseRow({ arm_reach: value, neck_range: 35 }), phrase: { ...phraseResult({ arm_reach: value, neck_range: 35 }, EVENTS, 1), version: 'mt2-phrase-0.4.0' } })
+
+  it('is sent as not measured (definition_changed), never as a value, and other themes are kept', () => {
+    const p = buildPhrasePayload(old(1.31), [old(1.29)], {})
+    const reach = p.themes.find((t) => t.theme === 'arm_reach')!
+    expect(reach).toEqual({ theme: 'arm_reach', unit: 'leg lengths', value: null, confidence: 'low', not_measured_reason: 'definition_changed' })
+    expect(p.themes.find((t) => t.theme === 'neck_range')?.value).toBe(35)
+    expect(p.earlier_attempts[0].themes.find((t) => t.theme === 'arm_reach')?.value).toBeNull()
+    expect(JSON.stringify(p)).not.toContain('1.31')
+  })
+
+  it('is left out of the progress medians and counted as not measured', () => {
+    const progress = buildProgress([{ rows: [old(1.3), phraseRow({ arm_reach: 0.82 })] }])
+    expect(progress[0].themes.find((t) => t.theme === 'arm_reach')).toMatchObject({ median: 0.82, values_used: 1, not_measured: 1 })
+  })
+
+  it('both prompts explain the reason', () => {
+    expect(SYSTEM_PROMPT).toContain('definition_changed')
+    expect(MIKA_PROMPT).toContain('definition_changed')
   })
 })
 
@@ -275,7 +307,7 @@ describe('buildPhrasePayload', () => {
   it('sends the six themes rounded, with confidence, notes and null reasons', () => {
     expect(payload.themes.map((t) => t.theme)).toEqual([...THEME_KEYS])
     const by = Object.fromEntries(payload.themes.map((t) => [t.theme, t]))
-    expect(by.knee_over_toes).toEqual({ theme: 'knee_over_toes', unit: 'degrees', value: 4.1, confidence: 'medium' })
+    expect(by.knee_over_toes).toEqual({ theme: 'knee_over_toes', unit: 'degrees', value: 4.1, confidence: 'high' }) // depth-limited: level from the stored score (clipLevel)
     expect(by.head_lead).toEqual({ theme: 'head_lead', unit: 'seconds', value: 0.12, confidence: 'high', notes: ['few_pairs'] })
     expect(by.arm_reach.value).toBe(1.33)
     expect(by.circle_completion).toEqual({ theme: 'circle_completion', unit: 'degrees swept', value: null, confidence: 'low', not_measured_reason: 'no_circle_detected' })
@@ -511,14 +543,14 @@ describe('parseFeedback on phrase notes', () => {
 
 describe('prompts', () => {
   it('practice notes v2 explain the phrase themes, progress and focus, and keep the never-grade rules', () => {
-    expect(PROMPT_VERSION).toBe('practice-notes-v3')
+    expect(PROMPT_VERSION).toBe('practice-notes-v4')
     for (const rule of [
       'never grades technique',
       'scores, ratings, grades',
       'do not call anything good, bad, correct, wrong, better, worse, improved',
       'medical or injury advice',
       'never call a change progress, an improvement, a decline or a regression',
-      'your distal expansion went from 1.27 to 1.33 arm lengths across three sessions',
+      'your distal expansion went from 0.78 to 0.84 leg lengths across three sessions',
       'you could pay attention to',
       'focus_themes',
       'left_right_labels_uncertain',
@@ -533,13 +565,13 @@ describe('prompts', () => {
   })
 
   it('Mika v2 covers phrases with the same rules', () => {
-    expect(MIKA_PROMPT_VERSION).toBe('mika-v3')
+    expect(MIKA_PROMPT_VERSION).toBe('mika-v4')
     for (const rule of [
       'Never call anything good, bad, correct',
       'Never give a score',
       'Never give medical',
       'never progress, improvement, decline or regression',
-      'your distal expansion went from 1.27 to 1.33 arm lengths across three sessions',
+      'your distal expansion went from 0.78 to 0.84 leg lengths across three sessions',
       'focus_themes',
       'side_uncertain',
       'left_right_labels_uncertain',
@@ -556,9 +588,9 @@ describe('Mika with a phrase attempt', () => {
   it('builds a context with theme names, events, progress and focus — never ids or titles', async () => {
     const ctx = await loadPhraseContext(fakeDb(tables()), UID, ATTEMPT)
     const c = buildMikaContext({ row: ROW, number: 3 }, { row: EARLIER_ROW, number: 2 }, [], ctx)
-    expect(c.attempts[0].themes?.find((t) => t.theme === 'arm_reach')).toMatchObject({ name: 'Distal expansion (arm reach)', value: 1.33, confidence: 'high' })
+    expect(c.attempts[0].themes?.find((t) => t.theme === 'arm_reach')).toMatchObject({ name: 'Distal expansion (dancing bigger)', value: 1.33, confidence: 'high' })
     expect(c.attempts[1].label).toBe('Attempt 2')
-    expect(c.phrase?.focus_themes).toEqual(['Distal expansion (arm reach)', 'Head leads the arms (timing)', 'Neck movement range'])
+    expect(c.phrase?.focus_themes).toEqual(['Distal expansion (dancing bigger)', 'Head leads the arms (timing)', 'Head use (release & flow)'])
     expect(c.phrase?.progress.map((s) => s.sessions_before)).toEqual([3, 2, 1])
     expect(c.phrase?.events.counts.gesture).toBe(2)
     const text = buildContextBlock(c)
@@ -612,7 +644,7 @@ describe('screens: what is shared for a phrase', () => {
     expect(p.progress[0].themes.find((t) => t.theme === 'arm_reach')?.median).toBe(1.27)
     expect(sentCount(payload)).toBe(2)
     const share = phraseShare(p)
-    expect(share).toEqual({ sessions: 1, earlierAttempts: 0, focus: ['Distal expansion (arm reach)'], view: 'diagonal' })
+    expect(share).toEqual({ sessions: 1, earlierAttempts: 0, focus: ['Distal expansion (dancing bigger)'], view: 'diagonal' })
     expect(progressLine(share)).toBe('Theme medians of 1 earlier session (same phrase, dancer and diagonal view).')
     const lines = payloadLines(payload).join('\n')
     expect(lines).toContain('focus_themes: arm_reach')
@@ -622,12 +654,23 @@ describe('screens: what is shared for a phrase', () => {
 
   it('Mika’s panel lists theme rows (focus first) and the phrase extras', () => {
     const ctx = chatContext(a0, all, 'attempt', ['neck_range'])
-    expect(ctx.rows[0]).toMatchObject({ key: 'neck_range', name: 'Neck movement range · focus' })
+    expect(ctx.rows[0]).toMatchObject({ key: 'neck_range', name: 'Head use (release & flow) · focus' })
     expect(ctx.phrase?.progress).toContain('1 earlier session')
-    expect(ctx.phrase?.focus).toBe('Focus themes: Neck movement range.')
+    expect(ctx.phrase?.focus).toBe('Focus themes: Head use (release & flow).')
     expect(ctx.phrase?.events).toContain('2 leg gestures')
     const q = suggestedQuestions(a0, all, ['arm_reach'])
-    expect(q[0]).toBe('How did my distal expansion (arm reach) change across sessions?')
+    expect(q[0]).toBe('How did my distal expansion (dancing bigger) change across sessions?')
     expect(q.join(' ')).not.toMatch(/better|best|good|correct/i)
+  })
+})
+
+describe('clipLevel (same rule as the app’s clipVisibility)', () => {
+  it('keeps the stored level, except for depth-limited themes, judged by the stored score', () => {
+    expect(clipLevel('neck_range', { level: 'medium', score: 0.95 })).toBe('medium')
+    expect(clipLevel('parallel_feet', { level: 'low', score: 0.9 })).toBe('high')
+    expect(clipLevel('knee_over_toes', { level: 'low', score: 0.6 })).toBe('medium')
+    expect(clipLevel('circle_completion', { level: 'low', score: 0.2 })).toBe('low')
+    expect(clipLevel('parallel_feet', { level: 'low', score: 0.9, notes: ['left_right_labels_uncertain'] })).toBe('medium')
+    expect(clipLevel('parallel_feet', {})).toBe('low')
   })
 })

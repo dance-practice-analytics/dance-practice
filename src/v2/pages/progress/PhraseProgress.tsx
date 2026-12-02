@@ -9,7 +9,8 @@ import type { CameraView } from '../../../data/schema'
 import { COMPACT_TEXT } from '../phrase/model'
 import type { ThemeKey } from '../phrase/model'
 import { ProgressChart, ProgressLegend } from './ProgressChart'
-import type { PhraseProgressView } from './phraseModel'
+import { ROUGH_TEXT, type PhraseProgressView } from './phraseModel'
+import { DEPTH_LIMITED } from '../../../metrics/phrase'
 import { ExpandChart } from './ChartTools'
 import type { ChartOptions } from './model'
 
@@ -91,12 +92,14 @@ export function PhraseProgress({ view, focus, setCameraView, dateControl, option
                       {panel.info.label}
                     </span>
                     <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                      {focus.includes(panel.key) ? <span className="tag">My focus</span> : <span className="tag">{panel.info.unit}</span>}
+                      {/* The unit is in the chart's y-axis title (mentor review, change 7). */}
+                      {focus.includes(panel.key) && <span className="tag">My focus</span>}
                       <ExpandChart panel={{ ...panel, title: panel.info.label }} sessions={view.sessions} options={options} onOptions={onOptions} narrow={narrow} />
                     </span>
                   </figcaption>
                   <ProgressChart panel={panel} sessions={view.sessions} options={options} />
                   <p className="t-small muted">{panel.summary}</p>
+                  {DEPTH_LIMITED.has(panel.key) && <p className="t-caption">{ROUGH_TEXT}</p>}
                 </figure>
               ))}
             {ordered
@@ -107,8 +110,8 @@ export function PhraseProgress({ view, focus, setCameraView, dateControl, option
               })}
           </div>
           <p className="t-caption">
-            Phrase themes are only charted against other phrase attempts. The median leaves out values with low camera visibility; a cross is an attempt
-            without a value, never counted as 0.
+            Phrase themes are only charted against other phrase attempts. The median leaves out values with low camera visibility; an attempt without a
+            value has no dot and is never counted as 0.
           </p>
         </>
       )}

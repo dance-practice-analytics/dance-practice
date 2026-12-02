@@ -168,7 +168,10 @@ pipeline finishes an attempt. Writes go straight to `src/data/repo.ts` with `cli
 `deleteSession`, …), then `invalidate()`. `series` in `useAttempt` is the smoothed
 `PoseSeries` (`src/pose/types.ts`) from the in-memory cache or the `keypoints` bucket;
 it is `null` when the attempt has no keypoints yet. Frames inside can be gaps
-(`frame.image === null`).
+(`frame.image === null`). Its smoothing is causal and trails fast movement by ~50–150 ms,
+so the skeleton drawn over video comes from `displaySeries(series)` (`src/pose/display.ts`:
+the stored image smoothing undone, then a zero-phase 6 Hz low-pass; `SyncedStage` does
+this). Never measure from the display series.
 
 Reading metrics — never read the columns and format by hand:
 
@@ -312,12 +315,37 @@ themes (`left_right_labels_uncertain`) and mark events `side_uncertain`.
 
 - `pages/phrase/model.ts`: theme catalogue (names, units, "What does this mean?", best views),
   `readTheme`, neutral `themeDifference` / `compareThemes`, event labels and lanes, focus order.
+  Names follow the study poster's Body Action Taxonomy (keys unchanged): Knee tracking (over toes),
+  Head leads the arms (timing), Head use (release & flow), Spinal alignment & contraction, Distal
+  expansion (dancing bigger), Circle completion, Foot alignment (parallel). "Shoulder awareness
+  (long neck)" is on the poster but not measured.
+- **Distal expansion** (key `arm_reach`, since `mt2-phrase-0.5.0`; `distalExpansion` in
+  `src/metrics/expressive.ts`): per frame, the mean distance of both wrists and both ankles from
+  the pelvis centre in leg lengths; value = median over the phrase; parts p90, p10, hands, feet,
+  the dancer's standing size and the time spent 0.15 L above it. A theme whose definition changed
+  (`THEME_DEFINED_IN` / `themeOutdated` in `src/metrics/phrase.ts`, mirrored in
+  `supabase/functions/_shared/phrase.ts`) is never read from an older result: `readTheme` shows
+  "Measured with an earlier definition; process this clip again…" and the AI payload sends it as
+  `definition_changed`. Re-processing needs the clip (Import → "Process it again").
 - `pages/phrase/PhraseTimeline.tsx`: the event strip (Review under the stage, Compare for A and B);
   a click seeks the clock. `ThemeCards.tsx` (Review), `PhraseDifferences.tsx` (Compare).
 - Compare lines two phrase attempts up on matched events (`alignPhrases` in
   `src/metrics/phraseAlign.ts` → `buildEventTimeMap` in `compare/align.ts`).
 - Progress (`progress/phraseModel.ts`, `PhraseProgress.tsx`) and the Dashboard
   (`dashboard/PhraseTiles.tsx`) chart phrase themes only against phrase attempts.
+- Dashboard **Key measures** (phrase focus; mentor review items 8, 9, 15): `dashboard/kpi.ts`
+  (`buildKpis`, tested in `kpi.test.ts`) → `PhraseTiles` (`KeyMeasures` is the hook-free part).
+  Four cards in this order: Parallel feet, Knees over toes in plié, Head use (subtitle "Neck
+  movement range"), Distal expansion; then "Other themes" (compact, focus first). Each card: the
+  arithmetic mean of the latest phrase session's attempts with a value and a clear camera view
+  (view and sessions as in Progress; the newest session with a processed attempt), the single
+  lowest and highest attempt (links to Review; value only, no colour), the leftover counts ("1
+  attempt with low camera visibility left out"), and "All sessions: … average (n attempts, m
+  sessions)" = mean of every clear phrase attempt of that view. No average → the reason, never 0.
+  Signed themes are averaged with their sign (same values as every other screen); when the
+  averaged attempts lie on both sides of 0 the card says they partly cancel. Depth-limited themes
+  (parallel feet, knees, circles) are stored as low on every clip, so their per-clip visibility is
+  read from the pre-cap confidence score (`clipVisibility`) and the card says "Rough".
 - Import reads `D01_att3_d.mp4`-style names (view letter f/s/d) as a phrase. The movement of a
   name without one defaults to the last movement imported, else `phrase` (listed first).
 - Phone: `PhraseTimeline compact` has 44 px events (at least 24 px wide), a 56 px label
@@ -342,7 +370,7 @@ themes (`left_right_labels_uncertain`) and mark events `side_uncertain`.
 - **Angles on the video** (`review/guides.ts`, `GuideOverlay.tsx`, `GuideToggles.tsx`; Review and
   Compare, all off by default): torso lean, head (neck angle), knees over toes (bent knee only),
   arm reach, parallel feet. Each value is the frame's own value from the measurement's formula
-  on world landmarks (`trunkAt`, `neckAngleDeg`, `signedKneeDev`, clip-median arm length,
+  on world landmarks (`trunkAt`, `neckAngleDeg`, `signedKneeDev`, clip leg length (hands and feet from the hip midpoint),
   `feetAngleDeg`), drawn on the picture landmarks through `SyncedStage guides`; knees and feet
   are dashed and captioned as rough (depth). Compare's overlay draws them for B only.
 - **Progress chart options** (`progress/ChartTools.tsx`): "Y axis: From 0 | Fit to values" and
@@ -350,6 +378,16 @@ themes (`left_right_labels_uncertain`) and mark events `side_uncertain`.
   from `yRange`, labels from `tickLabel` with the step's decimals), and Expand: a large chart
   (`CHART_LARGE`, attempt numbers, a from/to session range) in `settings/Modal` (`wide`). Dots have
   tooltips. Display only: values, medians and change text don't change.
+- **Progress y-axis titles** (mentor review, change 7): every chart draws `axis.title` (the
+  measurement and its unit, e.g. "Torso lean (°)", "Hips over your foot (% of leg length)",
+  "Distal expansion (leg lengths)") rotated −90° left of the tick labels, in at most two lines
+  (`axisTitleLines`: name and "(unit)" split first; `titleChars` per line in `CHART` /
+  `CHART_LARGE`, whose left margins hold the title and end-anchored ticks). Titles come from
+  `metricAxisTitle` (relevé, pirouette) and `axisTitle(theme.label, theme.unit)` (phrase).
+  Tick labels are plain numbers. Chart cards have no unit or phase badge in the corner (only
+  "My focus" and Expand). Attempts without a value have no mark on the chart and no legend
+  item: absent, never drawn at 0 and never in a median; the sessions table still lists them
+  as a dash with the reason. `geometry.gaps` keeps them for the attempts-axis slots.
 - Wording: the dancer-facing confidence level is "camera visibility" (`CONFIDENCE_LABELS`: Clear
   view / Partly hidden / Low camera visibility / Not seen); researcher screens and exports keep
   "confidence".
@@ -490,7 +528,7 @@ isNotConnected(e)                                // 404 (not deployed) or missin
 - Tests: `pages/chat/mika.test.ts` (validation, context, prompt, rate limit, handler with
   fakes, client). `index.ts` is the Deno wiring and is not run by Vitest.
 
-### Phrase attempts in the AI features (prompts `practice-notes-v3`, `mika-v3`)
+### Phrase attempts in the AI features (prompts `practice-notes-v4`, `mika-v4`)
 
 For a `phrase` attempt both functions send, instead of the relevé metrics
 (`supabase/functions/_shared/phrase.ts`, allowlisted and rounded like `buildPayload`):
@@ -510,8 +548,8 @@ For a `phrase` attempt both functions send, instead of the relevé metrics
 
 Never sent: titles, notes, dates, labels, file names, subject codes, ids, keypoints, video.
 Practice notes also take an optional `language` (the browser's, `en es fr pt de it`); it is
-added to the payload only when not English. v3 only renames the arm reach theme to "Distal expansion (arm reach)", the mentor's term; the key stays `arm_reach`. The prompts explain each theme in dance-class
-words, ask for neutral change over time ("your distal expansion went from 1.27 to 1.33 arm lengths
+added to the payload only when not English. v3 renamed the arm reach theme to distal expansion; v4 uses the Body Action Taxonomy names, the new distal expansion definition (leg lengths) and the reason `definition_changed`. Keys are unchanged. The prompts explain each theme in dance-class
+words, ask for neutral change over time ("your distal expansion went from 0.78 to 0.84 leg lengths
 across three sessions"), suggestions as options for attention tied to the focus themes, and
 say that uncertain values are named as uncertain and not interpreted. Relevé payloads are
 unchanged. `validate.ts` rejects notes with scores, grades or verdict words (good/bad,
