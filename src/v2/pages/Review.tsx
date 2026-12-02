@@ -8,7 +8,7 @@
 // The page itself renders on user actions; only the stage, the playhead, the readouts
 // and the ribbon follow the clock (see review/useClock.ts).
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { compareAttempts, type MetricComparison } from '../../insights'
 import type { MetricKey, PhaseSpan } from '../../metrics/types'
 import type { PoseSeries } from '../../pose/types'
@@ -52,7 +52,8 @@ import type { GuideKey } from './review/guides'
 import { countRender, useClockValue, useTransportKeys } from './review/useClock'
 import type { PhraseResult } from '../../metrics/phrase'
 import { saveFocus, useFocusThemes } from '../focus'
-import { eventSummary, labelDoubtText, phraseOf, toggleFocus } from './phrase/model'
+import { eventSummary, labelDoubtText, phraseOf, THEMES, toggleFocus } from './phrase/model'
+import { leftMoment, momentCaption, themeMoments, type ThemeMoment } from './phrase/moments'
 import { PhraseTimeline } from './phrase/PhraseTimeline'
 import { ThemeCards } from './phrase/ThemeCards'
 
@@ -149,6 +150,9 @@ function Workspace({ attempt, series, attempts }: WorkspaceProps) {
   const [show, setShow] = useState<StageShow>('both')
   const [guides, setGuides] = useState<GuideKey[]>([])
   const [loopOn, setLoopOn] = useState(false)
+  // "Watch this moment" on a theme card: the part of this attempt that loops (n restarts it).
+  const [watch, setWatch] = useState<(ThemeMoment & { n: number }) | null>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
 
   const usable = series !== null && series.frames.length > 0
   const duration = usable ? seriesEnd(series) : (attempt.duration_s ?? 0)
@@ -185,6 +189,20 @@ function Workspace({ attempt, series, attempts }: WorkspaceProps) {
   const isPhrase = session.movement_type === 'phrase'
   const phrase = isPhrase ? phraseOf(attempt.metrics) : null
   const focus = useFocusThemes()
+  const moments = useMemo(() => (phrase && usable ? themeMoments(phrase, series) : {}), [phrase, usable, series])
+  const startWatch = (m: ThemeMoment) => {
+    // One loop at a time: the moment replaces "Loop phase".
+    setLoopOn(false)
+    setWatch({ ...m, n: (watch?.n ?? 0) + 1 })
+    clock.seek(m.start)
+    clock.play()
+    // On a phone the cards are below the stage: bring the stage into view.
+    stageRef.current?.scrollIntoView({ behavior: 'smooth', block: narrow ? 'center' : 'nearest' })
+  }
+  const stopWatch = () => {
+    setWatch(null)
+    clock.pause()
+  }
   const otherName = other ? `attempt ${other.number}` : ''
   // This attempt against its neighbour: `b − a` = this − the other.
   const rows = useMemo(() => {
@@ -369,6 +387,10 @@ function Workspace({ attempt, series, attempts }: WorkspaceProps) {
         detail={!simple}
         narrow={narrow}
         askHref={chatHref}
+        moments={moments}
+        watching={watch?.key ?? null}
+        onWatch={usable ? startWatch : undefined}
+        onStopWatch={stopWatch}
       />
       <p className="t-caption">Values describe this clip only; they are not scores.</p>
     </>
@@ -470,6 +492,12 @@ function Workspace({ attempt, series, attempts }: WorkspaceProps) {
     </SyncedStage>
   )
 
+  const stageBox = (
+    <div ref={stageRef} style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+      {stage}
+    </div>
+  )
+
   const sample = isSampleAttempt(attempt)
   const cameraSwitch = (
     <CameraSwitch
@@ -513,7 +541,10 @@ function Workspace({ attempt, series, attempts }: WorkspaceProps) {
         checked={loopOn && phases.length > 0}
         disabled={phases.length === 0}
         title={phases.length === 0 ? 'No phases were found in this clip' : 'Repeat the phase under the playhead'}
-        onChange={setLoopOn}
+        onChange={(on) => {
+          if (on) setWatch(null)
+          setLoopOn(on)
+        }}
       />
       <ShowSwitch value={show} onChange={setShow} hasVideo={src !== null} dense={narrow} />
     </Transport>
@@ -521,6 +552,18 @@ function Workspace({ attempt, series, attempts }: WorkspaceProps) {
   const transport = (
     <>
       {transportBar}
+      {watch && (
+        <div className="v2-phr-looping" role="status">
+          <Icon name="refresh" size={16} />
+          <span className="v2-phr-looping-text">
+            Looping <strong>{THEMES[watch.key].label.split(' (')[0]}</strong> · {momentCaption(watch)}. Moving the playhead outside it ends the loop.
+          </span>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={stopWatch}>
+            <Icon name="close" size={14} />
+            Stop loop
+          </button>
+        </div>
+      )}
       <GuideToggles value={guides} onChange={setGuides} />
     </>
   )
@@ -542,10 +585,11 @@ function Workspace({ attempt, series, attempts }: WorkspaceProps) {
     <>
       {header}
       {loopOn && phases.length > 0 && <LoopBinder clock={clock} phases={phases} />}
+      {watch && <MomentLoop key={watch.n} clock={clock} start={watch.start} end={watch.end} onLeave={() => setWatch(null)} />}
       {narrow ? (
         <>
           {cameraSwitch}
-          {stage}
+          {stageBox}
           {stageInfo}
           {relink}
           {transport}
@@ -562,7 +606,7 @@ function Workspace({ attempt, series, attempts }: WorkspaceProps) {
         <div className="v2-rev-cols">
           <section className="v2-rev-main" aria-label="Video and timelines">
             {cameraSwitch}
-            {stage}
+            {stageBox}
             {stageInfo}
             {relink}
             {transport}
@@ -594,6 +638,24 @@ function LoopBinder({ clock, phases }: { clock: Clock; phases: readonly PhaseSpa
     clock.setLoop(p ? { start: p.start, end: p.end } : null)
     return () => clock.setLoop(null)
   }, [clock, phases, index])
+  return null
+}
+
+/**
+ * While a theme's moment is watched, the clock repeats that window. Moving the playhead
+ * outside it (timeline, events, frame steps) ends the loop, so it never holds the dancer
+ * somewhere she didn't ask for.
+ */
+function MomentLoop({ clock, start, end, onLeave }: { clock: Clock; start: number; end: number; onLeave(): void }) {
+  useEffect(() => {
+    clock.setLoop({ start, end })
+    return () => clock.setLoop(null)
+  }, [clock, start, end])
+  const outside = (t: number) => leftMoment(t, { start, end }, clock.get().fps)
+  const left = useClockValue(clock, (s) => outside(s.time))
+  useEffect(() => {
+    if (left && outside(clock.get().time)) onLeave()
+  })
   return null
 }
 
