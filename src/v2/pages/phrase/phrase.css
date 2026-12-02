@@ -24,6 +24,11 @@
 .v2-phr-pin{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);cursor:pointer}
 .v2-phr-pin input{width:16px;height:16px;margin:0}
 .v2-phr-details{margin:0;padding-left:16px;font-size:12px;color:var(--text-2)}
+.v2-phr-watch{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap}
+.v2-phr-watch .btn[aria-pressed="true"]{border-color:var(--text)}
+/* Review: the moment that is looping, with its "Stop loop", right under the transport. */
+.v2-phr-looping{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;padding:8px 12px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface);font-size:13px}
+.v2-phr-looping-text{flex:1 1 200px;min-width:0}
 .v2-phr-diff{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
 .v2-phr-diff-vals{display:flex;gap:16px;flex-wrap:wrap;font-size:13px}
 
@@ -43,5 +48,6 @@
 }
 @media (max-width:899.98px){
   .v2-phr-pin{min-height:44px;padding-right:4px}
+  .v2-phr-watch .btn,.v2-phr-looping .btn{height:44px}
   .v2-phr-pin input{width:20px;height:20px}
 }
