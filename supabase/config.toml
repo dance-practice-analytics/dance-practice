@@ -3,6 +3,10 @@
 project_id = "fcdgjzlbjrzkonaained"
 
 [auth]
+# Closed after the final submission (2026-12-07): the URL is public and email confirmation
+# is off, so open sign-up would let anyone fill the free plan's storage. Existing accounts
+# still sign in; the sign-up form shows "New accounts are closed". Set to true to reopen.
+enable_signup = false
 # Matches the sign-up form (FR-3.1.1).
 minimum_password_length = 10
 # Where account emails (password reset, FR-3.1.3) may send the user back. A redirectTo
