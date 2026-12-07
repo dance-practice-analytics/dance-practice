@@ -185,5 +185,11 @@ describe('choosePair', () => {
       const other = list.map((p) => (p.id === 'r1' ? { ...p, session: { ...rel, subject_code: 'S02' } } : p))
       expect(choosePair(other)).toEqual({ a: 'n2', b: 'n1' })
     })
+
+    it('ignores a reference filmed from another camera view', () => {
+      const views = list.map((p) => ({ ...p, session: { ...p.session, camera_view: p.session_id === 'new' ? 'side' : 'front' } }))
+      expect(choosePair(views)).toEqual({ a: 'n2', b: 'n1' })
+      expect(choosePair(views, undefined, 'n1')).toEqual({ a: 'n2', b: 'n1' })
+    })
   })
 })

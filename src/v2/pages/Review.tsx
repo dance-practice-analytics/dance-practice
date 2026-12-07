@@ -413,7 +413,7 @@ function Workspace({ attempt, series, attempts }: WorkspaceProps) {
   const disclaimer = (
     <p className="disclaimer">
       <Icon name="device" />
-      {clip?.remote
+      {clip?.backedUp
         ? narrow
           ? 'Processed on this device; the video is backed up privately.'
           : 'Video processed on this device and backed up privately to your account (only you can see it). Only keypoints and these metrics are used here.'
@@ -483,7 +483,7 @@ function Workspace({ attempt, series, attempts }: WorkspaceProps) {
       showSkeleton={showsSkeleton(show) || !src}
       showVideo={showsVideo(show)}
       guides={guides}
-      privacy={clip?.remote ? 'Backed up · only you can see it' : undefined}
+      privacy={clip?.backedUp ? 'Backed up · only you can see it' : undefined}
       ariaLabel={`Tracked pose skeleton of ${attemptName(attempt).toLowerCase()}${src ? ', drawn over the video' : ', shown without the video'}`}
       onVideoError={() => setVideoFailed(true)}
       style={{ maxHeight: narrow ? '56vh' : 'min(64vh, 640px)' }}

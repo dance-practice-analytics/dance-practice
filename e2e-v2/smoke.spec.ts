@@ -186,3 +186,10 @@ test('sign out returns to the sign-in form and the pages are closed', async ({ p
   await expect(page.locator('#si-email')).toBeVisible()
   await expect(page.locator('main.v2-main')).toHaveCount(0)
 })
+
+test('practice notes: says the service isn’t connected and sends nothing', async ({ page }) => {
+  await go(page, '#/notes')
+  const m = main(page)
+  await expect(m.getByText('Practice notes aren’t connected yet.')).toBeVisible()
+  await expect(m.getByRole('button', { name: /^Generate( new)? notes$/ }).first()).toBeDisabled()
+})

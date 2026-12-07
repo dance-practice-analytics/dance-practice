@@ -1,5 +1,7 @@
 # Metrics engine calibration (mt2-metrics-1.2.0)
 
+> The engine is now `mt2-metrics-1.3.0`: 1.3.0 only added `feet_angle_deg` (parallel feet), so the calibration below still applies to the other metrics.
+
 Date: 2026-11-15. Scope: measurement accuracy of the metrics engine (`src/metrics`) and the
 pose steps that feed it (`src/pose`), on **synthetic data only**. No real footage, study clip,
 participant row or interview content was opened, read or processed.

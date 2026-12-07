@@ -62,7 +62,9 @@ export function seriesEnd(series: PoseSeries): number {
  */
 export function trackingBands(series: PoseSeries, lowBelow = LOW_VISIBILITY): Band[] {
   const { frames } = series
-  const end = seriesEnd(series)
+  // A trimmed series: the last band ends with the processed part (trimBands covers the rest).
+  const step = series.fps > 0 ? 1 / series.fps : 0
+  const end = series.trim && frames.length ? frames[frames.length - 1].t + step : seriesEnd(series)
   const bands: Band[] = []
   let kind: BandKind | null = null
   let i0 = 0

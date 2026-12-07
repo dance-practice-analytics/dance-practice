@@ -19,6 +19,8 @@ playwright-report/
 *.avi
 *.webm
 *.mkv
+*.m4v
+*.3gp
 *.json.gz
 keypoints/
 study-data/

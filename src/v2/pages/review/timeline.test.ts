@@ -72,6 +72,15 @@ describe('a trimmed series (FR-3.2.7)', () => {
     ])
     expect(countBands(s, bands)).toEqual({ gapFrames: 0, lowFrames: 0, totalFrames: 10 })
   })
+
+  it('ends a weak run at the last processed frame, not at the end of the clip', () => {
+    const base = seriesOf([...Array.from({ length: 8 }, () => ok()), weak(), weak()])
+    const s: PoseSeries = { ...base, durationS: 3, trim: { startS: 1, endS: 2 }, frames: base.frames.map((f) => ({ ...f, t: f.t + 1 })) }
+    const low = trackingBands(s).filter((b) => b.kind === 'low')
+    expect(low).toHaveLength(1)
+    expect(low[0].start).toBeCloseTo(1.8)
+    expect(low[0].end).toBeCloseTo(2)
+  })
 })
 
 describe('trackingBands', () => {

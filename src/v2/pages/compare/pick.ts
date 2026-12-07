@@ -17,7 +17,7 @@ export interface Pickable {
   /** FR-3.6.6; absent = not a reference. */
   is_reference?: boolean
   /** Movement and subject: a reference only stands for attempts of its own group. */
-  session?: { movement_type: string; subject_code: string | null }
+  session?: { movement_type: string; subject_code: string | null; camera_view?: string | null }
 }
 
 export interface Pair {
@@ -30,11 +30,22 @@ const groupOf = (p: Pickable) => (p.session ? `${p.session.movement_type}|${p.se
 const latest = <T extends Pickable>(list: readonly T[]): T | null =>
   list.reduce<T | null>((best, p) => (!best || p.created_at > best.created_at ? p : best), null)
 
-/** The reference attempt of `p`'s movement and subject, if there is one. */
+/** False only when both camera views are known and differ (such a pair can't be compared). */
+const sameView = (x: Pickable, y: Pickable) => {
+  const a = x.session?.camera_view
+  const b = y.session?.camera_view
+  return !a || !b || a === b
+}
+
+/**
+ * The reference attempt of `p`'s movement and subject, if there is one and it was filmed
+ * from the same camera view (otherwise every difference would be hidden in Compare).
+ */
 export function referenceFor<T extends Pickable>(p: Pickable, processed: readonly T[]): T | null {
   const g = groupOf(p)
   if (g === null) return null
-  return processed.find((x) => x.is_reference && groupOf(x) === g) ?? null
+  const ref = processed.find((x) => x.is_reference && groupOf(x) === g) ?? null
+  return ref && sameView(ref, p) ? ref : null
 }
 
 /** `processed` = the account's attempts with status 'done'. */
@@ -54,7 +65,7 @@ export function choosePair(processed: readonly Pickable[], wantA?: string | null
       if (ref) {
         a = ref
         const g = groupOf(ref)
-        b = latest(processed.filter((p) => p.id !== ref.id && groupOf(p) === g))
+        b = latest(processed.filter((p) => p.id !== ref.id && groupOf(p) === g && sameView(p, ref)))
       }
     }
     if (!a) a = latest(processed.filter((p) => p.id !== b?.id))

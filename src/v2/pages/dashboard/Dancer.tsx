@@ -221,11 +221,12 @@ function LatestCardPhone({ latest }: { latest: LatestSession }) {
 // ---------- metric tiles ----------
 
 function Spark({ tile, height }: { tile: MetricTile; height: number }) {
-  const { points, max, aria } = tile.trend
+  const { points, max, min, aria } = tile.trend
   const layout = layoutSeries(
     points.map((p) => p.median),
     max,
     { left: 10, right: 110, top: 4, bottom: 36 },
+    min,
   )
   const withValue = layout.dots.filter((d) => d.y !== null)
   const last = withValue[withValue.length - 1]

@@ -23,12 +23,13 @@ export interface ChartLayout {
 
 const r1 = (n: number) => Number(n.toFixed(1))
 
-export function layoutSeries(values: readonly (number | null)[], max: number | null, box: ChartBox): ChartLayout {
+/** `min` is the bottom of the value axis: 0, or below 0 for a signed measure (parallel feet). */
+export function layoutSeries(values: readonly (number | null)[], max: number | null, box: ChartBox, min = 0): ChartLayout {
   const n = values.length
   const span = box.right - box.left
   const dots = values.map((v, index): ChartDot => {
     const x = n === 1 ? box.left + span / 2 : box.left + (index * span) / (n - 1)
-    const y = v === null || max === null || !(max > 0) ? null : box.bottom - Math.min(1, Math.max(0, v / max)) * (box.bottom - box.top)
+    const y = v === null || max === null || !(max > min) ? null : box.bottom - Math.min(1, Math.max(0, (v - min) / (max - min))) * (box.bottom - box.top)
     return { index, x: r1(x), y: y === null ? null : r1(y) }
   })
   const lines: string[] = []

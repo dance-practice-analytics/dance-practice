@@ -1,6 +1,6 @@
 # Dance Practice Analytics
 
-A web app (installable as a PWA) that helps a dancer review their own practice clips. Pose estimation runs on the device, the app measures each attempt of one movement (currently a relevé balance in parallel, with pirouettes in progress), and the dancer compares two of their own attempts side by side and across sessions.
+A web app (installable as a PWA) that helps a dancer review their own practice clips. Pose estimation runs on the device, the app measures each attempt of one movement (the study movement is a contemporary phrase; relevé balance and pirouette are also available), and the dancer compares two of their own attempts side by side, as an overlay, and across sessions.
 
 Capstone project for CS 4850 (Fall 2026), Kennesaw State University, team MT-2-HCI: Andres Turipe Toro. Domain mentor: Dr. Milka Trajkova.
 
@@ -12,8 +12,8 @@ Capstone project for CS 4850 (Fall 2026), Kennesaw State University, team MT-2-H
 These are design rules, not settings:
 
 - **Pose estimation runs on the device.** MediaPipe Pose Landmarker runs in the browser. Video is never sent to a server.
-- **Study clips are never uploaded.** They are opened as local files, processed in the tab and kept out of storage; a database constraint rejects a video path on study attempts.
-- **Only keypoints and metrics are stored.** Smoothed keypoints go to a private Storage bucket and metrics to Postgres, both protected by owner-only row-level security.
+- **Video is stored only on request.** Clips are opened as local files and processed in the tab. A video is uploaded only when the dancer turns on "Back up video to your account" in Import (off by default); it goes to a private bucket under the dancer's own folder, readable only by them.
+- **Keypoints and metrics are stored.** Smoothed keypoints go to a private Storage bucket and metrics to Postgres, both protected by owner-only row-level security.
 - **AI features see metrics only.** The planned practice notes and the chat assistant receive metric values, units, confidence and the reasons a value is missing. Never video, frames, keypoints, file names or subject codes. They require a separate opt-in consent.
 - **The app never grades technique.** It shows values and neutral differences between the dancer's own attempts ("B is 2.1° lower than A"). No scores, rankings, radar charts or good/bad colours.
 - **Gaps stay gaps.** Missing or low-confidence tracking is shown as a gap or a hatched band with its reason, never filled in or set to zero.
@@ -31,7 +31,7 @@ Supabase
   Auth (email + password)
   Postgres with owner-only RLS: profiles, subjects, consents, sessions,
     attempts, attempt_keypoints, attempt_metrics, feedback
-  Storage, private buckets: keypoints (gzip JSON), videos (own uploads only, disabled for now)
+  Storage, private buckets: keypoints (gzip JSON), videos (opt-in backup, owner's folder only)
   Edge Functions: delete-account, generate-feedback, mika-chat
                    │
                    ▼ metrics JSON only
@@ -40,7 +40,8 @@ Supabase
 
 - The browser holds only the Supabase URL and publishable key. Row-level security protects the data.
 - The LLM key and settings live only in Supabase secrets and are read by the Edge Functions.
-- The metrics engine (`src/metrics/`) finds the phases of an attempt (prep, rise, hold, turn, finish, recovery) from heel lift and computes trunk inclination, pelvis-ankle offset, balance duration, knee tracking and turn count, each with a confidence level or a null with a reason. Calibration notes are in `src/metrics/CALIBRATION.md`.
+- The metrics engine (`src/metrics/`, `mt2-metrics-1.3.0`) finds the phases of a relevé or pirouette attempt from heel lift and computes trunk inclination, pelvis-ankle offset, balance duration, knee tracking, foot alignment and turn count, each with a confidence level or a null with a reason.
+- The phrase engine (`src/metrics/phrase.ts`, `mt2-phrase-0.5.0`) finds the events of a contemporary phrase (gestures, folds, turns) and measures seven themes named after the Body Action Taxonomy: knee tracking, head leads the arms, head use, spinal alignment, distal expansion, circle completion and foot alignment. Themes that one camera can't see reliably are capped at low camera visibility. Calibration notes are in `src/metrics/CALIBRATION.md`.
 
 ## Setup
 
@@ -76,8 +77,9 @@ Without the Supabase variables the app starts the earlier MT-1 prototype on in-b
 | `npm run dev` | Vite dev server on http://localhost:5173 |
 | `npm run build` | Type check and production build into `dist/` |
 | `npm run typecheck` | TypeScript check only |
-| `npm test` | Vitest unit tests (metrics, pose codec, data layer, insights, Edge Function handlers with fakes) |
-| `npm run e2e` | Playwright end-to-end tests against the mock mode, using the installed Chrome (`PW_BUNDLED=1` for Playwright's own Chromium) |
+| `npm test` | Vitest unit tests (about 890: metrics, pose codec, data layer, insights, screens' logic, Edge Function handlers with fakes) |
+| `npm run e2e:v2` | Playwright smoke tests of the current app against the real Supabase project, signed in as the test account in `.env.local` (skipped without it) |
+| `npm run e2e` | Playwright end-to-end tests of the MT-1 prototype in mock mode, using the installed Chrome (`PW_BUNDLED=1` for Playwright's own Chromium) |
 | `npm run clips` | Generates the synthetic test clips in `public/clips` (git-ignored); `npm run e2e` runs it when they are missing |
 
 CI (`.github/workflows/ci.yml`) runs the type check and unit tests on every push and pull request to `main`.
@@ -132,17 +134,19 @@ Requirements and design are specified in the project's SRS and SDD (requirement 
 
 ## Status and known limitations
 
-Working against a real Supabase project: sign-up and sign-in, password reset, consent, dashboard, library, import of local clips, on-device processing, review with the skeleton over the local video, phase-aligned comparison, progress across sessions, export (JSON/CSV), and deletion of data or the whole account.
+Working against a real Supabase project: sign-up and sign-in, password reset, consent, dashboard with key measures, library, import of local clips (optional trim and opt-in video backup), on-device processing, review with the skeleton over the video (angle guides, "Watch this moment" per theme, attempt notes, reference attempt), phase-aligned comparison side by side or as an overlay, progress across sessions and attempts, the researcher dataset grid, export (JSON/CSV), and deletion of data or the whole account.
 
 Not done or not verified:
 
 - **AI features are not connected.** The `generate-feedback` (practice notes) and `mika-chat` (chat assistant) Edge Functions are written and unit-tested but not deployed, and the LLM provider (Gemini or Grok) has not been selected. The screens say so and sending is disabled.
 - **Metrics are calibrated on synthetic data only.** On synthetic stick-figure clips the trunk angle reads about 2.7° high, the pelvis-ankle offset about 15% low, and balance duration reads short. Turn counting has not been tested on real MediaPipe output. Accuracy against real recordings still has to be evaluated, separately from the usability evaluation.
-- Clips should start with the dancer standing still and contain one attempt; only the first lift in a clip is measured.
-- Frame seeking occasionally lands one frame late in Chrome (about 1 frame in 30).
+- Relevé and pirouette clips should start with the dancer standing still and contain one attempt; only the first lift in a clip is measured.
+- One camera can't measure everything: in a local check against an approximate multi-view reference, a diagonal view (about 45°) worked best, then front, then side. Knee tracking and circle completion are capped at low camera visibility.
+- The skeleton is drawn from a display-only filtered copy of the keypoints so it doesn't lag the picture; measurements use the stored keypoints.
 - **Email needs custom SMTP.** Supabase's built-in sender only reaches project team addresses, so password-reset emails won't reach participants, and email confirmation is turned off for the prototype. Configure a custom SMTP provider and turn confirmation back on before a study.
-- Android (Capacitor) build not started. The PWA manifest and service worker exist.
-- Video backup and in-app recording are disabled.
+- The Android app (Capacitor, `android/`) builds a debug APK with `npm run android:build` but has not been tested on a phone. The PWA manifest and service worker exist.
+- In-app recording is disabled. Video backup works but is capped at about 1 GB for the whole project (Supabase free plan).
+- The AI usage limits (20 practice notes per hour, Mika's per-instance limit) can be bypassed (the count comes from rows the owner can delete, or from memory). Move them to an insert-only request log and set a spending cap at the provider before deploying the AI functions.
 - The usability-study log needs IRB approval before use with participants.
 
 ## License

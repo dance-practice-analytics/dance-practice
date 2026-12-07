@@ -13,6 +13,9 @@ export function AttemptNote({ attemptId, note }: { attemptId: string; note: stri
   const initial = note ?? ''
   const [state, setState] = useState<NoteSaveState>({ status: 'saved', text: initial })
   const saver = useRef<NoteAutosave | null>(null)
+  // Text over the limit lives here, outside the saver, so a save of the last text that
+  // fit can't put that older text back in the box while the dancer is still typing.
+  const [draft, setDraft] = useState<string | null>(null)
 
   useEffect(() => {
     const s = createNoteAutosave({
@@ -33,15 +36,18 @@ export function AttemptNote({ attemptId, note }: { attemptId: string; note: stri
     }
     // One saver per attempt; `initial` only seeds it.
   }, [attemptId])
+  useEffect(() => setDraft(null), [attemptId])
 
-  const length = [...state.text.trim()].length
+  const shown = draft ?? state.text
+  const length = [...shown.trim()].length
   const tooLong = length > NOTE_MAX_CHARS
   const change = (text: string) => {
     if ([...text.trim()].length > NOTE_MAX_CHARS) {
       // Kept on screen, never cut; it is saved once it fits.
-      setState({ status: 'dirty', text })
+      setDraft(text)
       return
     }
+    setDraft(null)
     saver.current?.change(text)
   }
 
@@ -69,7 +75,7 @@ export function AttemptNote({ attemptId, note }: { attemptId: string; note: stri
     status = (
       <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
         <Icon name="check" size={14} />
-        {state.text.trim() ? 'Saved' : 'No note yet'}
+        {shown.trim() ? 'Saved' : 'No note yet'}
       </span>
     )
 
@@ -82,7 +88,7 @@ export function AttemptNote({ attemptId, note }: { attemptId: string; note: stri
         id="rev-note"
         className="input"
         rows={3}
-        value={state.text}
+        value={shown}
         placeholder="What did you notice or try? Only you see this."
         aria-describedby="rev-note-status rev-note-hint"
         aria-invalid={tooLong || state.status === 'error' || undefined}
