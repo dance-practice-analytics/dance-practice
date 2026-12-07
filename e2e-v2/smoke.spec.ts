@@ -193,3 +193,20 @@ test('practice notes: says the service isn’t connected and sends nothing', asy
   await expect(m.getByText('Practice notes aren’t connected yet.')).toBeVisible()
   await expect(m.getByRole('button', { name: /^Generate( new)? notes$/ }).first()).toBeDisabled()
 })
+
+test('compare, phrase: "Watch this moment" loops a theme in A and stops again', async ({ page }) => {
+  // The newest attempt is a phrase; Compare opens on it with its neighbour.
+  await go(page, '#/compare')
+  const m = main(page)
+  const diffs = m.getByRole('region', { name: 'Differences by theme' })
+  await expect(diffs).toBeVisible()
+  const watch = diffs.getByRole('button', { name: /^Watch this moment in A/ }).first()
+  await expect(watch).toBeVisible()
+  await watch.click()
+  const stop = diffs.getByRole('button', { name: /^Stop loop/ })
+  await expect(stop).toHaveAttribute('aria-pressed', 'true')
+  await stop.click()
+  await expect(diffs.getByRole('button', { name: /^Stop loop/ })).toHaveCount(0)
+  // Neutral wording only ("they are not scores" is the page's own disclaimer).
+  await expect(diffs).not.toContainText(/better|worse|\d+\s*\/\s*10/i)
+})

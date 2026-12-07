@@ -636,8 +636,18 @@ async function removeStored(
   if (attempts.length === 0) return
   const keypoints = attempts.map((a) => keypointsPath(uid, a.id))
   unwrap(await client.storage.from(KEYPOINTS_BUCKET).remove(keypoints))
-  const videos = attempts.map((a) => a.video_path).filter((p): p is string => !!p)
-  if (videos.length > 0) unwrap(await client.storage.from(VIDEOS_BUCKET).remove(videos))
+  const videos = new Set(attempts.map((a) => a.video_path).filter((p): p is string => !!p))
+  // A backup whose row update failed left a file without video_path: find it by name
+  // ({uid}/{attempt_id}.{ext}) so it doesn't stay behind and use up the storage.
+  const listed = await client.storage.from(VIDEOS_BUCKET).list(uid, { limit: 1000 })
+  if (!listed.error) {
+    const ids = new Set(attempts.map((a) => a.id))
+    for (const o of listed.data ?? []) {
+      const dot = o.name.lastIndexOf('.')
+      if (o.id !== null && dot > 0 && ids.has(o.name.slice(0, dot))) videos.add(`${uid}/${o.name}`)
+    }
+  }
+  if (videos.size > 0) unwrap(await client.storage.from(VIDEOS_BUCKET).remove([...videos]))
 }
 
 // ---------- keypoints ----------

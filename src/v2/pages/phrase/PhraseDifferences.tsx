@@ -5,9 +5,10 @@
 import type { CameraView } from '../../../data/schema'
 import type { PhraseResult } from '../../../metrics/phrase'
 import type { PhraseAlignment } from '../../../metrics/phraseAlign'
-import { ConfBadge, NoteBox } from '../../components'
+import { ConfBadge, Icon, NoteBox } from '../../components'
 import { formatNumber, formatTimecode, VIEW_LABELS } from '../../format'
 import { compareThemes, eventShort, type ThemeKey } from './model'
+import { momentCaption, type ThemeMoment } from './moments'
 import './phrase.css'
 
 export interface PhraseDifferencesProps {
@@ -18,9 +19,14 @@ export interface PhraseDifferencesProps {
   alignment: PhraseAlignment | null
   focus: readonly ThemeKey[]
   simple: boolean
+  /** Where each theme's movement happens in attempt A (the clock runs on A's time). */
+  moments?: Partial<Record<ThemeKey, ThemeMoment>>
+  watching?: ThemeKey | null
+  onWatch?(m: ThemeMoment): void
+  onStopWatch?(): void
 }
 
-export function PhraseDifferences({ a, b, viewA, viewB, alignment, focus, simple }: PhraseDifferencesProps) {
+export function PhraseDifferences({ a, b, viewA, viewB, alignment, focus, simple, moments, watching, onWatch, onStopWatch }: PhraseDifferencesProps) {
   if (!a || !b) {
     return (
       <NoteBox title="One of these attempts hasn’t been processed as a phrase yet.">
@@ -83,6 +89,24 @@ export function PhraseDifferences({ a, b, viewA, viewB, alignment, focus, simple
                 <span className="t-caption">
                   {d.a.reason === d.b.reason ? d.a.reason : [d.a.reason && `A: ${d.a.reason}`, d.b.reason && `B: ${d.b.reason}`].filter(Boolean).join(' ')}
                 </span>
+              )}
+              {onWatch && moments?.[d.key] && (
+                <div className="v2-phr-watch">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    aria-pressed={watching === d.key}
+                    aria-label={
+                      watching === d.key ? `Stop loop: ${d.a.info.label}` : `Watch this moment in A, with B alongside: ${d.a.info.label}, ${momentCaption(moments[d.key]!)}`
+                    }
+                    title={watching === d.key ? undefined : 'Plays only this part of attempt A, with B lined up, again and again'}
+                    onClick={() => (watching === d.key ? onStopWatch?.() : onWatch(moments[d.key]!))}
+                  >
+                    <Icon name={watching === d.key ? 'pause' : 'play'} size={14} />
+                    {watching === d.key ? 'Stop loop' : 'Watch this moment'}
+                  </button>
+                  <span className="t-caption">In A: {momentCaption(moments[d.key]!)}</span>
+                </div>
               )}
             </li>
           ))}

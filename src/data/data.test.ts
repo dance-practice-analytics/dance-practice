@@ -92,6 +92,13 @@ class FakeDb {
               ? { data: blob, error: null }
               : { data: null, error: { message: 'Object not found', status: 400, statusCode: '404' } }
           },
+          list: async (folder: string) => {
+            const failure = db.takeFailure()
+            if (failure) return failure
+            const prefix = `${bucket}/${folder}/`
+            const data = [...db.objects.keys()].filter((k) => k.startsWith(prefix)).map((k) => ({ id: k, name: k.slice(prefix.length) }))
+            return { data, error: null }
+          },
           remove: async (paths: string[]) => {
             const failure = db.takeFailure()
             if (failure) return failure
@@ -443,6 +450,18 @@ describe('sessions', () => {
     ])
     expect(db.objects.size).toBe(0)
     expect(db.rows('sessions')).toHaveLength(0)
+  })
+
+  it('deleteSession also removes a backed-up video whose row never got its video_path', async () => {
+    const { db, client, session } = await setup()
+    const [a] = await createStudyAttempts(client, session.id, [clip(1)])
+    if (a.outcome !== 'created') throw new Error('setup')
+    // The upload finished, then the row update failed: a file with no video_path.
+    db.objects.set(`videos/${UID}/${a.attempt.id}.mp4`, new Blob(['x']))
+    db.objects.set(`videos/${UID}/someone-else-attempt.mp4`, new Blob(['y']))
+    await deleteSession(client, session.id)
+    expect(db.objects.has(`videos/${UID}/${a.attempt.id}.mp4`)).toBe(false)
+    expect(db.objects.has(`videos/${UID}/someone-else-attempt.mp4`)).toBe(true)
   })
 
   it('deleteSession reports a session that is not there', async () => {

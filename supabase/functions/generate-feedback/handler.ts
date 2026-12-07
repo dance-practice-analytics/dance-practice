@@ -106,8 +106,14 @@ export interface Deps {
    */
   loadPhraseContext?(attemptId: string): Promise<PhraseContextInput>
   findCached(attemptId: string, hash: string): Promise<StoredFeedback | null>
-  /** created_at of the caller's feedback rows since `sinceIso`. */
+  /** created_at of the caller's requests to this function since `sinceIso` (table ai_requests). */
   recentFeedbackTimes(sinceIso: string): Promise<string[]>
+  /**
+   * Records one request in ai_requests before the model is called, so failed and
+   * regenerated calls count too. Resolves false when it couldn't be recorded: then the
+   * model is not called (the limit fails closed).
+   */
+  recordRequest(): Promise<boolean>
   callModel(payload: FeedbackPayload): Promise<ModelOutcome>
   saveFeedback(row: NewFeedback): Promise<{ id: string; created_at: string } | null>
   now(): number
@@ -187,6 +193,7 @@ export async function handleGenerate(method: string, body: unknown, deps: Deps):
     const now = deps.now()
     const rate = decideRateLimit(await deps.recentFeedbackTimes(windowStart(now)), now)
     if (!rate.allowed) return failure('rate_limited', undefined, rate.retryAfterS)
+    if (!(await deps.recordRequest())) return failure('storage_failed', 'request log')
 
     const outcome = await deps.callModel(payload)
     if (!outcome.ok) return failure(outcome.code, undefined, outcome.retryAfterS)

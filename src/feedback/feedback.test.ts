@@ -32,7 +32,7 @@ import { PROMPT_VERSION, SYSTEM_PROMPT, buildUserMessage } from '../../supabase/
 import { decideRateLimit, windowStart } from '../../supabase/functions/generate-feedback/rateLimit'
 import { FEEDBACK_JSON_SCHEMA, clampSummary, parseFeedback } from '../../supabase/functions/generate-feedback/validate'
 import { LlmError, type LlmCompletion } from '../../supabase/functions/_shared/llm'
-import { FeedbackError, feedbackError, generateFeedback, generateFeedbackNote, listFeedback } from './client'
+import { FeedbackError, feedbackError, generateFeedback, generateFeedbackNote, listFeedback, rateFeedback } from './client'
 
 /** Whatever LLM_MODEL is set to; the function never hard-codes a model. */
 const MODEL = 'gemini-3.8-flash'
@@ -343,7 +343,7 @@ describe('handleGenerate', () => {
   const now = Date.parse('2026-11-15T12:00:00Z')
 
   function setup(over: Partial<Deps> = {}) {
-    const calls = { model: 0, saved: [] as NewFeedback[], sentToModel: [] as unknown[] }
+    const calls = { model: 0, saved: [] as NewFeedback[], sentToModel: [] as unknown[], recorded: 0 }
     const deps: Deps = {
       model: MODEL,
       userId: async () => 'user-1',
@@ -352,6 +352,10 @@ describe('handleGenerate', () => {
       loadEarlierMetrics: async () => [EARLIER],
       findCached: async () => null,
       recentFeedbackTimes: async () => [],
+      recordRequest: async () => {
+        calls.recorded++
+        return true
+      },
       callModel: async (payload): Promise<ModelOutcome> => {
         calls.model++
         calls.sentToModel.push(payload)
@@ -459,6 +463,39 @@ describe('handleGenerate', () => {
       expect(calls.saved).toEqual([])
     },
   )
+
+  it('records the request before the model is called, also when the model fails', async () => {
+    const order: string[] = []
+    const { deps, calls } = setup({
+      recordRequest: async () => {
+        order.push('record')
+        return true
+      },
+      callModel: async () => {
+        order.push('model')
+        return { ok: false, code: 'model_truncated' }
+      },
+    })
+    const r = await run(deps)
+    expect(code(r)).toBe('model_truncated')
+    expect(order).toEqual(['record', 'model'])
+    expect(calls.saved).toEqual([])
+  })
+
+  it('does not call the model when the request can’t be recorded (fails closed)', async () => {
+    const { deps, calls } = setup({ recordRequest: async () => false })
+    const r = await run(deps)
+    expect(code(r)).toBe('storage_failed')
+    expect(calls.model).toBe(0)
+  })
+
+  it('does not record a cached answer', async () => {
+    const { deps, calls } = setup({
+      findCached: async () => ({ id: 'fb-0', attempt_id: ATTEMPT, model: MODEL, prompt_version: PROMPT_VERSION, created_at: '2026-11-15T11:00:00Z', response: NOTES }),
+    })
+    await run(deps)
+    expect(calls.recorded).toBe(0)
+  })
 
   it('stops at 20 notes in the last hour and says when to retry', async () => {
     const times = Array.from({ length: RATE_LIMIT_MAX }, (_, i) => new Date(now - (i + 1) * 60_000).toISOString())
@@ -651,15 +688,38 @@ describe('client', () => {
   it('lists stored notes and skips rows that are not notes', async () => {
     const row = { id: 'fb-1', attempt_id: ATTEMPT, model: MODEL, prompt_version: PROMPT_VERSION, created_at: '2026-11-15T12:00:01Z' }
     const { client } = fake(async () => ({ data: null, error: null }), [
-      { ...row, response: NOTES },
+      { ...row, response: NOTES, useful: true },
       { ...row, id: 'fb-2', response: { hello: 'world' } },
     ])
     expect(await listFeedback(client, ATTEMPT)).toEqual([
-      { id: 'fb-1', attemptId: ATTEMPT, model: MODEL, promptVersion: PROMPT_VERSION, createdAt: '2026-11-15T12:00:01Z', response: NOTES },
+      { id: 'fb-1', attemptId: ATTEMPT, model: MODEL, promptVersion: PROMPT_VERSION, createdAt: '2026-11-15T12:00:01Z', response: NOTES, useful: true },
     ])
     const down = fake(async () => ({ data: null, error: null }), [], 500)
     expect((await failure(listFeedback(down.client, ATTEMPT))).code).toBe('list_failed')
     const expired = fake(async () => ({ data: null, error: null }), [], 401)
     expect((await failure(listFeedback(expired.client, ATTEMPT))).code).toBe('unauthorized')
+  })
+
+  it('saves a rating of the note, writing only the useful column (FR-3.7.10)', async () => {
+    const writes: { payload: unknown; id: unknown }[] = []
+    const answer = (data: unknown, status = 200) => ({
+      update(payload: unknown) {
+        return {
+          eq(_col: string, id: unknown) {
+            writes.push({ payload, id })
+            return { select: () => ({ maybeSingle: async () => ({ data, error: data ? null : { message: 'x' }, status }) }) }
+          },
+        }
+      },
+    })
+    const ok = { from: () => answer({ id: 'fb-1' }) } as unknown as SupabaseClient
+    await rateFeedback(ok, 'fb-1', false)
+    await rateFeedback(ok, 'fb-1', null)
+    expect(writes).toEqual([
+      { payload: { useful: false }, id: 'fb-1' },
+      { payload: { useful: null }, id: 'fb-1' },
+    ])
+    const missing = { from: () => answer(null, 406) } as unknown as SupabaseClient
+    expect((await failure(rateFeedback(missing, 'fb-x', true))).code).toBe('not_saved')
   })
 })
