@@ -149,6 +149,8 @@ export interface ExportFeedback {
   created_at: string
   /** The stored practice notes (FeedbackResponse), written from metrics only. */
   response: unknown
+  /** The dancer's rating of the note (FR-3.7.10); null = not rated. */
+  useful: boolean | null
 }
 
 export interface ExportAttempt {
@@ -256,7 +258,7 @@ export interface ExportRows {
     Partial<Pick<AttemptRow, 'clip_number' | 'note'>>)[]
   keypoints: Pick<AttemptKeypointsRow, 'attempt_id' | 'frame_count' | 'size_bytes' | 'model' | 'created_at'>[]
   metrics: Omit<AttemptMetricsRow, 'owner_id'>[]
-  feedback: Pick<FeedbackRow, 'id' | 'attempt_id' | 'model' | 'prompt_version' | 'response' | 'created_at'>[]
+  feedback: Pick<FeedbackRow, 'id' | 'attempt_id' | 'model' | 'prompt_version' | 'response' | 'useful' | 'created_at'>[]
   consents: Pick<ConsentRow, 'subject_id' | 'scope' | 'form_reference' | 'granted_on' | 'revoked_on' | 'created_at'>[]
 }
 
@@ -270,7 +272,7 @@ const COLS = {
   attempt_metrics:
     'attempt_id, movement, trunk_inclination_deg, pelvis_ankle_offset_norm, balance_duration_s, ' +
     'knee_tracking_dev_deg, turn_count, feet_angle_deg, phases, confidence, algorithm_version, computed_at, phrase',
-  feedback: 'id, attempt_id, model, prompt_version, response, created_at',
+  feedback: 'id, attempt_id, model, prompt_version, response, useful, created_at',
   consents: 'id, subject_id, scope, form_reference, granted_on, revoked_on, created_at',
 } as const
 
@@ -350,7 +352,7 @@ export function buildExportDocument(
   const feedbackOf = new Map<string, ExportFeedback[]>()
   for (const f of rows.feedback) {
     const list = feedbackOf.get(f.attempt_id) ?? []
-    list.push({ id: f.id, model: f.model, prompt_version: f.prompt_version, created_at: f.created_at, response: f.response ?? null })
+    list.push({ id: f.id, model: f.model, prompt_version: f.prompt_version, created_at: f.created_at, response: f.response ?? null, useful: f.useful ?? null })
     feedbackOf.set(f.attempt_id, list)
   }
 

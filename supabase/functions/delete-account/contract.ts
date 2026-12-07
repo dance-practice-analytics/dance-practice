@@ -20,8 +20,10 @@ export const ACCOUNT_TABLES = [
   'attempt_metrics',
   'feedback',
   'user_preferences',
+  'ai_requests',
 ] as const
 export type AccountTable = (typeof ACCOUNT_TABLES)[number]
+const LATER_TABLES: ReadonlySet<string> = new Set(['user_preferences', 'ai_requests'])
 
 export interface DeleteAccountRequest {
   confirm: typeof CONFIRM_WORD
@@ -90,8 +92,8 @@ export function isDeleteAccountReport(value: unknown): value is DeleteAccountRep
     v.deleted === true &&
     (typeof v.rows_left === 'number' || v.rows_left === null) &&
     typeof rows === 'object' && rows !== null &&
-    // user_preferences was added later; a report from an older deploy may not have it.
-    ACCOUNT_TABLES.every((t) => typeof rows[t] === 'number' || (t === 'user_preferences' && rows[t] === undefined)) &&
+    // These tables were added later; a report from an older deploy may not have them.
+    ACCOUNT_TABLES.every((t) => typeof rows[t] === 'number' || (LATER_TABLES.has(t) && rows[t] === undefined)) &&
     typeof objects === 'object' && objects !== null &&
     ACCOUNT_BUCKETS.every((b) => typeof objects[b] === 'number')
   )

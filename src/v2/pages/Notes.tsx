@@ -13,6 +13,7 @@ import {
   FeedbackError,
   generateFeedbackNote,
   listFeedback,
+  rateFeedback,
   type FeedbackNote,
 } from '../../feedback/client'
 import { client, signOut } from '../auth'
@@ -681,7 +682,56 @@ function NoteArticle({ attempt, note, latest, narrow }: NoteArticleProps) {
           </ul>
         </section>
       )}
+      <NoteRating key={note.id} noteId={note.id} initial={note.useful ?? null} />
       <NoteBox title="Not medical advice.">{DISCLAIMER}</NoteBox>
     </article>
+  )
+}
+
+/**
+ * FR-3.7.10: "Was this note useful?" A rating of the AI's note, not of the dancer; it is
+ * never sent to the model. Neutral buttons, no colours; pressing the chosen one clears it.
+ */
+function NoteRating({ noteId, initial }: { noteId: string; initial: boolean | null }) {
+  const [value, setValue] = useState<boolean | null>(initial)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const choose = async (next: boolean) => {
+    const target = value === next ? null : next
+    const before = value
+    setValue(target)
+    setBusy(true)
+    setError(null)
+    try {
+      await rateFeedback(client(), noteId, target)
+    } catch (e) {
+      setValue(before)
+      setError(e instanceof FeedbackError ? `${e.message} ${e.recovery ?? ''}`.trim() : 'Your rating couldn’t be saved.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }} aria-labelledby={`rate-${noteId}`}>
+      <span className="t-small" id={`rate-${noteId}`}>
+        Was this note useful?
+      </span>
+      {([true, false] as const).map((v) => (
+        <button
+          key={String(v)}
+          type="button"
+          className="btn btn-secondary btn-sm"
+          aria-pressed={value === v}
+          disabled={busy}
+          onClick={() => void choose(v)}
+        >
+          {value === v && <Icon name="check" size={14} />}
+          {v ? 'Useful' : 'Not useful'}
+        </button>
+      ))}
+      <span className="t-caption" role="status">
+        {error ?? (value === null ? 'Only you see this, and it is never sent to the AI.' : 'Saved. Press it again to clear.')}
+      </span>
+    </section>
   )
 }

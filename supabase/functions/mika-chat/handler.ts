@@ -78,8 +78,11 @@ export interface Deps {
    * dancer (newest first) and the focus themes. Optional: a failure leaves them out.
    */
   loadPhraseContext?(userId: string, attemptId: string): Promise<PhraseContextInput>
-  /** Counts the request toward the caller's hourly limit. */
-  rateLimit(userId: string, nowMs: number): RateDecision
+  /**
+   * Counts the request toward the caller's hourly limit (table ai_requests) and records it
+   * when allowed. A request that can't be recorded is refused (the limit fails closed).
+   */
+  rateLimit(userId: string, nowMs: number): RateDecision | Promise<RateDecision>
   callModel(system: { type: 'text'; text: string }[], messages: ChatMessage[]): Promise<ModelOutcome>
   now(): number
   /** Receives a failure code and a short reason; never the question, the data or the answer. */
@@ -158,7 +161,7 @@ export async function handleMika(method: string, body: unknown, deps: Deps): Pro
 
     const context = buildMikaContext({ row: target, number: numberOf(attemptId) }, compare, session, phrase)
 
-    const rate = deps.rateLimit(uid, deps.now())
+    const rate = await deps.rateLimit(uid, deps.now())
     if (!rate.allowed) return failure('rate_limited', undefined, rate.retryAfterS)
 
     const outcome = await deps.callModel(buildSystem(context), messages)

@@ -16,10 +16,11 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { createLlm, llmConfigFromEnv, LlmError, type Llm } from '../_shared/llm.ts'
 import { loadPhraseContext } from '../_shared/phraseContext.ts'
-import { AI_CONSENT_SCOPE, MIKA_FAILURES, mikaErrorBody, type ChatMessage, type MikaFailureCode } from './contract.ts'
+import { AI_CONSENT_SCOPE, MIKA_FAILURES, mikaErrorBody, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_MS, type ChatMessage, type MikaFailureCode } from './contract.ts'
 import { allowedOrigins, corsHeaders } from '../generate-feedback/cors.ts'
 import { handleMika, interpretCompletion, outcomeFromError, type Deps, type MetricsRow, type ModelOutcome } from './handler.ts'
 import { createRateLimiter } from './rateLimit.ts'
+import { decideRateLimit, windowStart } from '../generate-feedback/rateLimit.ts'
 
 /** A chat answer should come back fast; one retry on a connection error, 429 or 5xx (in llm.ts). */
 const TIMEOUT_MS = 30_000
@@ -30,7 +31,7 @@ const MAX_TOKENS = 8000
 const METRIC_COLUMNS =
   'attempt_id, movement, trunk_inclination_deg, pelvis_ankle_offset_norm, balance_duration_s, knee_tracking_dev_deg, turn_count, feet_angle_deg, phases, confidence, phrase'
 
-/** Per instance: see rateLimit.ts for what that means. */
+/** A first, per-instance brake (held-down Enter); the real limit is counted in ai_requests. */
 const limiter = createRateLimiter()
 
 async function askModel(llm: Llm, system: { type: 'text'; text: string }[], messages: ChatMessage[]): Promise<ModelOutcome> {
@@ -97,7 +98,23 @@ function deps(supabase: SupabaseClient, token: string, llm: Llm): Deps {
     // Phrase only: earlier sessions of the same view and the focus themes (owner-filtered, under RLS).
     loadPhraseContext: (uid, attemptId) => loadPhraseContext(supabase, uid, attemptId),
 
-    rateLimit: (uid, now) => limiter.take(uid, now),
+    async rateLimit(uid, now) {
+      const quick = limiter.take(uid, now)
+      if (!quick.allowed) return quick
+      const { data, error } = await supabase
+        .from('ai_requests')
+        .select('created_at')
+        .eq('fn', 'mika-chat')
+        .gte('created_at', windowStart(now, RATE_LIMIT_WINDOW_MS))
+        .order('created_at', { ascending: false })
+        .limit(RATE_LIMIT_MAX)
+      // Fails closed: without the log there is no limit, so the model isn't called.
+      if (error) return { allowed: false, retryAfterS: 60 }
+      const decision = decideRateLimit((data ?? []).map((r: { created_at: string }) => r.created_at), now, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_MS)
+      if (!decision.allowed) return decision
+      const inserted = await supabase.from('ai_requests').insert({ fn: 'mika-chat' })
+      return inserted.error ? { allowed: false, retryAfterS: 60 } : decision
+    },
 
     async callModel(system, messages) {
       if (!llm.configured) return { ok: false, code: 'not_connected' }

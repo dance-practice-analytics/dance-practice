@@ -30,7 +30,8 @@ Browser / PWA (React 19 + TypeScript + Vite)
 Supabase
   Auth (email + password)
   Postgres with owner-only RLS: profiles, subjects, consents, sessions,
-    attempts, attempt_keypoints, attempt_metrics, feedback
+    attempts, attempt_keypoints, attempt_metrics, feedback,
+    user_preferences, ai_requests (insert-only request log for the AI limits)
   Storage, private buckets: keypoints (gzip JSON), videos (opt-in backup, owner's folder only)
   Edge Functions: delete-account, generate-feedback, mika-chat
                    │
@@ -146,7 +147,8 @@ Not done or not verified:
 - **Email needs custom SMTP.** Supabase's built-in sender only reaches project team addresses, so password-reset emails won't reach participants, and email confirmation is turned off for the prototype. Configure a custom SMTP provider and turn confirmation back on before a study.
 - The Android app (Capacitor, `android/`) builds a debug APK with `npm run android:build` but has not been tested on a phone. The PWA manifest and service worker exist.
 - In-app recording is disabled. Video backup works but is capped at about 1 GB for the whole project (Supabase free plan).
-- The AI usage limits (20 practice notes per hour, Mika's per-instance limit) can be bypassed (the count comes from rows the owner can delete, or from memory). Move them to an insert-only request log and set a spending cap at the provider before deploying the AI functions.
+- Set a spending cap at the LLM provider before deploying the AI functions. The per-user limits (20 practice notes and 30 questions to Mika per hour) are counted in the `ai_requests` table, which the owner can insert into but not edit or empty, and each request is recorded before the model is called.
+- New sign-ups are closed (`enable_signup = false` in `supabase/config.toml`). Reopen them together with email confirmation and a custom SMTP before a study.
 - The usability-study log needs IRB approval before use with participants.
 
 ## License

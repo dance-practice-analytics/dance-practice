@@ -440,6 +440,7 @@ describe('handleGenerate with a phrase attempt', () => {
       loadPhraseContext: (id) => loadPhraseContext(fakeDb(tables()), UID, id),
       findCached: async () => null,
       recentFeedbackTimes: async () => [],
+      recordRequest: async () => true,
       callModel: async (payload): Promise<ModelOutcome> => {
         sent.push(payload)
         return { ok: true, text: JSON.stringify(NOTE), model: MODEL }

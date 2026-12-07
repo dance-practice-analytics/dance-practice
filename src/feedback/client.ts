@@ -46,6 +46,8 @@ export interface FeedbackNote {
   promptVersion: string
   createdAt: string
   response: FeedbackResponse
+  /** FR-3.7.10: the dancer's rating of the note; null or absent = not rated. */
+  useful?: boolean | null
 }
 
 const OFFLINE = new FeedbackError(
@@ -155,7 +157,7 @@ export async function listFeedback(supabase: SupabaseClient, attemptId: string):
   try {
     const res = await supabase
       .from('feedback')
-      .select('id, attempt_id, model, prompt_version, created_at, response')
+      .select('id, attempt_id, model, prompt_version, created_at, response, useful')
       .eq('attempt_id', attemptId)
       .order('created_at', { ascending: false })
     if (res.error) throw { status: res.status }
@@ -179,7 +181,20 @@ export async function listFeedback(supabase: SupabaseClient, attemptId: string):
       promptVersion: String(r.prompt_version),
       createdAt: String(r.created_at),
       response: r.response,
+      useful: typeof r.useful === 'boolean' ? r.useful : null,
     })
   }
   return notes
+}
+
+/**
+ * FR-3.7.10: saves the dancer's rating of a note (true useful, false not useful, null to
+ * clear). Only the `useful` column is written; RLS keeps it to the owner's rows.
+ */
+export async function rateFeedback(supabase: SupabaseClient, noteId: string, useful: boolean | null): Promise<void> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) throw OFFLINE
+  const res = await supabase.from('feedback').update({ useful }).eq('id', noteId).select('id').maybeSingle()
+  if (res.error || !res.data) {
+    throw new FeedbackError(res.status || 0, 'not_saved', 'Your rating couldn’t be saved.', 'Check your connection and try again.')
+  }
 }

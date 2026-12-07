@@ -1,11 +1,7 @@
-// Rate limit of Mika: RATE_LIMIT_MAX questions per user per sliding hour.
-//
-// Limitation: the count lives in the memory of one function instance. No table fits it
-// (the feedback table only holds practice notes) and the schema is not changed for the
-// prototype, so a cold start resets the count and two instances count separately. It
-// caps a runaway client or a held-down Enter key; it is not a hard quota. A hard quota
-// would need a table (e.g. chat_requests(owner_id, created_at) with owner-only RLS),
-// counted the way generate-feedback counts its rows.
+// Per-instance brake for Mika: RATE_LIMIT_MAX questions per user per sliding hour, kept in
+// the memory of one function instance (a cold start resets it). It only stops a runaway
+// client cheaply; the hard limit is counted in the ai_requests table (index.ts, migration
+// 20261207010000_ai_requests), which the owner can't edit or empty.
 
 // @ts-ignore TS5097: Deno needs the .ts extension
 import { RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_MS } from './contract.ts'

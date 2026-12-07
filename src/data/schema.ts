@@ -256,6 +256,8 @@ export interface FeedbackRow {
   prompt_version: string
   input_hash: string
   response: unknown
+  /** FR-3.7.10: the owner's rating (true useful, false not useful); null = not rated. */
+  useful?: boolean | null
   created_at: Timestamp
 }
 

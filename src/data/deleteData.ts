@@ -47,6 +47,9 @@ export const DELETE_ORDER = [
   'subjects',
   // Focus themes (display preference); only "delete all" reaches it.
   'user_preferences',
+  // Times of AI requests; rows from the last hour still count toward the limit and stay
+  // until then (the policy only lets older ones go). The account delete removes all.
+  'ai_requests',
 ] as const
 export type DeleteTable = (typeof DELETE_ORDER)[number]
 

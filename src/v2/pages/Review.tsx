@@ -53,7 +53,8 @@ import { countRender, useClockValue, useTransportKeys } from './review/useClock'
 import type { PhraseResult } from '../../metrics/phrase'
 import { saveFocus, useFocusThemes } from '../focus'
 import { eventSummary, labelDoubtText, phraseOf, THEMES, toggleFocus } from './phrase/model'
-import { leftMoment, momentCaption, themeMoments, type ThemeMoment } from './phrase/moments'
+import { momentCaption, themeMoments, type ThemeMoment } from './phrase/moments'
+import { MomentLoop } from './phrase/MomentLoop'
 import { PhraseTimeline } from './phrase/PhraseTimeline'
 import { ThemeCards } from './phrase/ThemeCards'
 
@@ -638,24 +639,6 @@ function LoopBinder({ clock, phases }: { clock: Clock; phases: readonly PhaseSpa
     clock.setLoop(p ? { start: p.start, end: p.end } : null)
     return () => clock.setLoop(null)
   }, [clock, phases, index])
-  return null
-}
-
-/**
- * While a theme's moment is watched, the clock repeats that window. Moving the playhead
- * outside it (timeline, events, frame steps) ends the loop, so it never holds the dancer
- * somewhere she didn't ask for.
- */
-function MomentLoop({ clock, start, end, onLeave }: { clock: Clock; start: number; end: number; onLeave(): void }) {
-  useEffect(() => {
-    clock.setLoop({ start, end })
-    return () => clock.setLoop(null)
-  }, [clock, start, end])
-  const outside = (t: number) => leftMoment(t, { start, end }, clock.get().fps)
-  const left = useClockValue(clock, (s) => outside(s.time))
-  useEffect(() => {
-    if (left && outside(clock.get().time)) onLeave()
-  })
   return null
 }
 

@@ -129,16 +129,24 @@ function deps(supabase: SupabaseClient, token: string, llm: Llm): Deps {
       return ((rows ?? [])[0] as StoredFeedback | undefined) ?? null
     },
 
+    // Counted on ai_requests (insert-only for the owner), not on feedback rows, which the
+    // owner may delete and which failed model calls never create.
     async recentFeedbackTimes(sinceIso) {
       const rows = must(
         await supabase
-          .from('feedback')
+          .from('ai_requests')
           .select('created_at')
+          .eq('fn', 'generate-feedback')
           .gte('created_at', sinceIso)
           .order('created_at', { ascending: false })
           .limit(RATE_LIMIT_MAX),
       )
       return (rows ?? []).map((r: { created_at: string }) => r.created_at)
+    },
+
+    async recordRequest() {
+      const { error } = await supabase.from('ai_requests').insert({ fn: 'generate-feedback' })
+      return !error
     },
 
     async callModel(payload): Promise<ModelOutcome> {

@@ -31,9 +31,10 @@ const ROW_WORDS: Record<DeleteTable, [one: string, many?: string]> = {
   consents: ['consent record'],
   subjects: ['subject code'],
   user_preferences: ['set of focus themes', 'sets of focus themes'],
+  ai_requests: ['AI request record'],
 }
 /** Reading order for a person, not the delete order. */
-const ROW_ORDER: DeleteTable[] = ['sessions', 'attempts', 'attempt_keypoints', 'attempt_metrics', 'feedback', 'subjects', 'consents', 'user_preferences']
+const ROW_ORDER: DeleteTable[] = ['sessions', 'attempts', 'attempt_keypoints', 'attempt_metrics', 'feedback', 'subjects', 'consents', 'user_preferences', 'ai_requests']
 const FILE_WORDS: Record<StorageBucket, string> = { keypoints: 'keypoint file', videos: 'stored video' }
 
 export const ACCOUNT_REMAINS_TEXT =

@@ -28,6 +28,8 @@ import type { PhraseResult } from '../../metrics/phrase'
 import { useFocusThemes } from '../focus'
 import { phraseOf } from './phrase/model'
 import { PhraseDifferences } from './phrase/PhraseDifferences'
+import { MomentLoop } from './phrase/MomentLoop'
+import { themeMoments, type ThemeMoment } from './phrase/moments'
 import { PhraseTimeline } from './phrase/PhraseTimeline'
 import { choosePair } from './compare/pick'
 import { blendText, matchTransform, MATCH_UNAVAILABLE_TEXT, transformCss } from './compare/overlay'
@@ -369,6 +371,16 @@ function Workspace({ a, b, seriesA, seriesB, attempts, pickers, eyebrow, backHre
   const phraseA = phrasePair ? phraseOf(a.metrics) : null
   const phraseB = phrasePair ? phraseOf(b.metrics) : null
   const alignment = useMemo(() => (phraseA && phraseB ? alignPhrases(phraseA, phraseB) : null), [phraseA, phraseB])
+  // "Watch this moment": the part of A where a theme's movement happens loops on the
+  // clock (A's time); B follows through the same alignment as always.
+  const momentsA = useMemo(() => (phraseA && sA ? themeMoments(phraseA, sA) : {}), [phraseA, sA])
+  const [watch, setWatch] = useState<(ThemeMoment & { n: number }) | null>(null)
+  const startWatch = (m: ThemeMoment) => {
+    setWatch({ ...m, n: (watch?.n ?? 0) + 1 })
+    clock.seek(m.start)
+    clock.play()
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
   const focus = useFocusThemes()
   const map = useMemo(
     () =>
@@ -655,10 +667,15 @@ function Workspace({ a, b, seriesA, seriesB, attempts, pickers, eyebrow, backHre
           alignment={alignment}
           focus={focus.themes}
           simple={simple}
+          moments={momentsA}
+          watching={watch?.key ?? null}
+          onWatch={startWatch}
+          onStopWatch={() => setWatch(null)}
         />
       ) : (
         <Differences comparison={comparison} a={a} b={b} narrow={narrow} simple={simple} />
       )}
+      {watch && <MomentLoop key={watch.n} clock={clock} start={watch.start} end={watch.end} onLeave={() => setWatch(null)} />}
     </>
   )
 }

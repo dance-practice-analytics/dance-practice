@@ -1,5 +1,6 @@
-// Rate-limit decision (FR-3.7.9, SDD 5.6): at most `max` notes per user in a sliding
-// window, counted from the created_at of the user's feedback rows.
+// Rate-limit decision (FR-3.7.9, SDD 5.6): at most `max` requests per user in a sliding
+// window, counted from the created_at of the user's rows in ai_requests (insert-only for
+// the owner; see migration 20261207010000_ai_requests). Shared by mika-chat.
 
 // @ts-ignore TS5097: Deno needs the .ts extension
 import { RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_MS } from './contract.ts'
