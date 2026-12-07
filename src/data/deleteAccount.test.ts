@@ -176,6 +176,12 @@ describe('deleteAccount (browser)', () => {
     expect(calls).toEqual([{ name: 'delete-account', body: { confirm: 'DELETE' } }])
   })
 
+  it('accepts a report from a deploy that predates user_preferences', () => {
+    const { user_preferences: _, ...older } = report.rows
+    expect(isDeleteAccountReport({ ...report, rows: older })).toBe(true)
+    expect(isDeleteAccountReport({ ...report, rows: { ...older, attempts: undefined } })).toBe(false)
+  })
+
   it('maps the function’s error codes to its own safe copy', async () => {
     const { client } = invoking({ status: 500, body: { error: { code: 'storage_incomplete', message: 'raw text' } } })
     const e = await deleteAccount(client, 'DELETE').catch((x) => x)
