@@ -174,6 +174,9 @@ describe('chart layout', () => {
     expect(l.dots.map((d) => [d.x, d.y])).toEqual([[0, 60], [30, null], [60, 40], [90, 0]])
     expect(l.lines).toEqual(['60,40 90,0'])
     expect(layoutSeries([5], 10, { left: 0, right: 100, top: 0, bottom: 10 }).dots[0]).toEqual({ index: 0, x: 50, y: 5 })
+    // A signed measure: -4 sits below the 0 line, not on it.
+    const signed = layoutSeries([-4, 4], 8, { left: 0, right: 100, top: 0, bottom: 100 }, -8)
+    expect(signed.dots.map((d) => d.y)).toEqual([75, 25])
   })
   it('picks a round axis top', () => {
     expect([niceMax(6.8), niceMax(0.1), niceMax(3.4), niceMax(0)]).toEqual([8, 0.2, 4, 1])

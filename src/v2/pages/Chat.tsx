@@ -19,6 +19,7 @@ import { useFocusThemes } from '../focus'
 import { chatContext, previousAttempt, suggestedQuestions, type ChatContext, type ChatScope } from './chat/model'
 import { askMika, isNotConnected, MAX_QUESTION_CHARS, MikaError, mikaStatus, type ChatMessage } from './chat/mikaClient'
 import { AttemptPicker } from './notes/AttemptPicker'
+import { probeFunction, supabaseUrl } from './notes/connection'
 import { attemptDay, attemptLine, attemptTitle } from './notes/model'
 import './chat/chat.css'
 
@@ -44,8 +45,11 @@ function useConnection(): [Connection, () => void] {
         knownConnection = ready ? 'ready' : 'not_connected'
         if (live) setState(knownConnection)
       })
-      .catch((e: unknown) => {
+      .catch(async (e: unknown) => {
         if (isNotConnected(e)) knownConnection = 'not_connected'
+        // A function that doesn't exist also fails the browser's CORS preflight, which
+        // looks like a network error; a plain GET (no preflight) tells the two apart.
+        else if ((await probeFunction(supabaseUrl(), 'mika-chat')) === 'not_connected') knownConnection = 'not_connected'
         if (live) setState(knownConnection ?? 'unknown')
       })
     return () => {

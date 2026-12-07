@@ -418,7 +418,7 @@ function Workspace({ a, b, seriesA, seriesB, attempts, pickers, eyebrow, backHre
       guides={guides}
       label={`A · ${attemptName(a)}`}
       view={view(a)}
-      privacy={clipA?.remote ? 'Backed up · only you can see it' : undefined}
+      privacy={clipA?.backedUp ? 'Backed up · only you can see it' : undefined}
       ariaLabel={`Tracked pose skeleton of A, ${attemptName(a).toLowerCase()}${srcA ? ', drawn over its video' : ', shown without the video'}`}
       placeholder={<span className="t-small">No keypoints are saved for A.</span>}
       onVideoError={() => setFailed((f) => ({ ...f, a: true }))}
@@ -483,7 +483,7 @@ function Workspace({ a, b, seriesA, seriesB, attempts, pickers, eyebrow, backHre
             : `B · ${attemptName(b)}`
       }
       view={view(b)}
-      privacy={clipB?.remote ? 'Backed up · only you can see it' : undefined}
+      privacy={clipB?.backedUp ? 'Backed up · only you can see it' : undefined}
       ariaLabel={`Tracked pose skeleton of B, ${attemptName(b).toLowerCase()}${ghostOnB && sA ? ', with A dashed behind it' : ''}${srcB ? ', drawn over its video' : ', shown without the video'}`}
       placeholder={<span className="t-small">No keypoints are saved for B.</span>}
       onVideoError={() => setFailed((f) => ({ ...f, b: true }))}
@@ -616,7 +616,7 @@ function Workspace({ a, b, seriesA, seriesB, attempts, pickers, eyebrow, backHre
       {[...missingA, ...missingB].some((m) => !isSampleAttempt(m.attempt)) && (
         <p className="v2-rev-stageinfo-line" style={{ marginTop: -4 }}>
           <Icon name="device" size={16} />
-          <span className="muted">Videos stay on your device and aren’t stored. Add the same file again to see it under the skeleton.</span>
+          <span className="muted">These videos aren’t open in this tab or backed up. Add the same file again to see it under the skeleton.</span>
         </p>
       )}
       {(failed.a || failed.b) && (

@@ -773,7 +773,7 @@ describe('metrics CSV', () => {
 // ---------- delete ----------
 
 const mine = (db: FakeDb, table: string) => db.rows(table).filter((r) => r.owner_id === UID)
-const ZERO = { feedback: 0, attempt_metrics: 0, attempt_keypoints: 0, attempts: 0, sessions: 0, consents: 0, subjects: 0 }
+const ZERO = { feedback: 0, attempt_metrics: 0, attempt_keypoints: 0, attempts: 0, sessions: 0, consents: 0, subjects: 0, user_preferences: 0 }
 
 describe('deleteAllMyData', () => {
   it('removes stored files first, then rows from children to parents, and counts them', async () => {
@@ -782,7 +782,7 @@ describe('deleteAllMyData', () => {
 
     expect(report).toEqual({
       scope: 'all',
-      rows: { feedback: 1, attempt_metrics: 2, attempt_keypoints: 2, attempts: 4, sessions: 2, consents: 3, subjects: 2 },
+      rows: { feedback: 1, attempt_metrics: 2, attempt_keypoints: 2, attempts: 4, sessions: 2, consents: 3, subjects: 2, user_preferences: 0 },
       objects: { keypoints: 2, videos: 1 },
       failedObjects: [],
       keptAttempts: [],
@@ -803,6 +803,7 @@ describe('deleteAllMyData', () => {
       'delete:sessions',
       'delete:consents',
       'delete:subjects',
+      'delete:user_preferences',
     ])
     const firstDelete = db.ops.findIndex((o) => o.startsWith('delete:'))
     expect(db.ops.slice(firstDelete).some((o) => o.startsWith('storage.'))).toBe(false)

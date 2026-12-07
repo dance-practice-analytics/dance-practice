@@ -19,6 +19,7 @@ export const ACCOUNT_TABLES = [
   'attempt_keypoints',
   'attempt_metrics',
   'feedback',
+  'user_preferences',
 ] as const
 export type AccountTable = (typeof ACCOUNT_TABLES)[number]
 

@@ -484,7 +484,7 @@ export function Dataset() {
     }
     setNote(
       `Metrics recomputed from saved keypoints for ${plural(ok, 'clip')}.` +
-        (failed > 0 ? ` ${plural(failed, 'clip')} couldn’t be recomputed (keypoints not readable) and ${failed === 1 ? 'keeps its' : 'keep their'} earlier values.` : ''),
+        (failed > 0 ? ` ${plural(failed, 'clip')} couldn’t be recomputed or saved (keypoints unreadable or a connection problem) and ${failed === 1 ? 'keeps its' : 'keep their'} earlier values.` : ''),
     )
     setBusy(null)
     invalidate()

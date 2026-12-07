@@ -198,11 +198,12 @@ const MONO = 'Geist Mono, monospace'
 const SANS = 'Geist, sans-serif'
 
 function TrendChart({ trend, metric }: { trend: Trend; metric: MetricKey }) {
-  const { points, max } = trend
+  const { points, max, min } = trend
   const layout = layoutSeries(
     points.map((p) => p.median),
     max,
     { left: 40, right: 260, top: 20, bottom: 90 },
+    min,
   )
   const unit = METRICS[metric].unitShort
   return (
@@ -213,7 +214,8 @@ function TrendChart({ trend, metric }: { trend: Trend; metric: MetricKey }) {
         {max === null ? '—' : `${Number((max * METRICS[metric].scale).toPrecision(6))}${unit}`}
       </text>
       <text x="0" y="104" fontSize="11" fill="var(--text-2)" fontFamily={MONO}>
-        0{unit}
+        {Number((min * METRICS[metric].scale).toPrecision(6))}
+        {unit}
       </text>
       {layout.lines.map((pts) => (
         <polyline key={pts} points={pts} fill="none" stroke="var(--series)" strokeWidth="2" />
@@ -345,6 +347,7 @@ export function TrendCardCompact({ focus }: TrendCardProps) {
     trend.points.map((p) => p.median),
     trend.max,
     { left: 10, right: 150, top: 8, bottom: 48 },
+    trend.min,
   )
   const unit = METRICS[metric].unitShort
   const has = latest && latest.median !== null

@@ -314,7 +314,10 @@ function putObject(path: string, file: File, contentType: string, token: string,
 /** A video to play: a local file of this tab, or a backed-up one (`objectUrl` null while its link loads). */
 export interface AttemptVideo {
   objectUrl: string | null
+  /** True when the picture comes from the backed-up copy (not a file open in this tab). */
   remote: boolean
+  /** True when a copy is stored in the account, even if the local file is what plays. */
+  backedUp: boolean
 }
 
 const signed = new Map<string, { url: string; until: number }>()
@@ -349,10 +352,10 @@ export function useAttemptVideo(attempt: Pick<AttemptRow, 'id' | 'video_path'>):
       live = false
     }
   }, [path])
-  if (local) return { objectUrl: local.objectUrl, remote: false }
+  if (local) return { objectUrl: local.objectUrl, remote: false, backedUp: !!attempt.video_path }
   if (!path) return null
   if (remote?.path === path && remote.failed) return null
-  return { objectUrl: remote?.path === path ? remote.url : null, remote: true }
+  return { objectUrl: remote?.path === path ? remote.url : null, remote: true, backedUp: true }
 }
 
 /** True when this attempt's video is in the tab or backed up. */

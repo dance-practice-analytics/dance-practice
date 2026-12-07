@@ -12,7 +12,7 @@ import { attemptTrim } from '../../data/repo'
 import { getClip, hasClip, relink, useClip } from '../clips'
 import { Alert, EmptyState, ErrorAlert, Icon, PageHeader, PrivacyPill, SkeletonList, StatusPill, VideoStage } from '../components'
 import { useAttempts, type AttemptView } from '../data'
-import { MOVEMENT_LABELS, PHASE_LABELS, phaseAt, VIEW_LABELS } from '../format'
+import { frameAt, MOVEMENT_LABELS, PHASE_LABELS, phaseAt, VIEW_LABELS } from '../format'
 import { cancel, enqueue, getCachedSeries, pause, resume, usePipeline, type PipelineItem, type PipelineJob } from '../pipeline'
 import { href } from '../router'
 import { useOfflineQueue } from '../offline/uploadQueue'
@@ -146,22 +146,31 @@ export function Processing() {
     const candidates = [...orphans, ...failedHere.filter((a): a is AttemptView => !!a)]
     const jobs: PipelineJob[] = []
     const missed: string[] = []
+    const unreadable: string[] = []
     try {
       for (const file of files) {
-        const id = await relink(file, candidates)
-        const attempt = id ? byId.get(id) : null
-        if (attempt) jobs.push({ ...jobOf(attempt), clipName: attempt.clip_name ?? baseName(file.name) })
-        else missed.push(baseName(file.name))
+        // One file that can't be read doesn't cost the others their match.
+        try {
+          const id = await relink(file, candidates)
+          const attempt = id ? byId.get(id) : null
+          if (attempt) jobs.push({ ...jobOf(attempt), clipName: attempt.clip_name ?? baseName(file.name) })
+          else missed.push(baseName(file.name))
+        } catch {
+          unreadable.push(baseName(file.name))
+        }
       }
     } finally {
       setRelinking(false)
     }
     if (jobs.length > 0) enqueue(jobs)
+    const notes: string[] = []
     if (missed.length > 0) {
-      setRelinkNote(
+      notes.push(
         `${missed.join(', ')} ${missed.length === 1 ? 'isn’t' : 'aren’t'} the file of a waiting clip. Choose exactly the file that was imported; it is matched by its fingerprint.`,
       )
     }
+    if (unreadable.length > 0) notes.push(`${unreadable.join(', ')} couldn’t be read. Check the file and choose it again.`)
+    if (notes.length > 0) setRelinkNote(notes.join(' '))
   }
   const chooseAgain = () => fileInput.current?.click()
 
@@ -626,7 +635,8 @@ function PreviewPlayer({ attemptId, attempt, narrow }: { attemptId: string; atte
     const tick = () => {
       const v = video.current
       if (v) {
-        const i = Math.min(count - 1, Math.max(0, Math.floor(v.currentTime * fps + 1e-6)))
+        // The video's own frame number; frameAt maps it onto a trimmed series (or a gap).
+        const i = Math.max(0, Math.floor(v.currentTime * fps + 1e-6))
         setIndex((prev) => (prev === i ? prev : i))
       }
       raf = requestAnimationFrame(tick)
@@ -636,7 +646,9 @@ function PreviewPlayer({ attemptId, attempt, narrow }: { attemptId: string; atte
   }, [count, fps])
 
   if (!series) return null
-  const frame = series.frames[Math.min(index, count - 1)] ?? null
+  const frame = frameAt(series, index / fps)
+  const first = series.trim ? Math.round(series.frames[0].t * fps) : 0
+  const shownIndex = Math.min(count - 1, Math.max(0, index - first))
   const phase = phaseAt(attempt?.metrics?.phases, frame?.t ?? 0)
   const view = attempt?.session.camera_view
   return (
@@ -648,9 +660,9 @@ function PreviewPlayer({ attemptId, attempt, narrow }: { attemptId: string; atte
       videoRef={video}
       videoProps={{ autoPlay: true, loop: true }}
       view={view ? VIEW_LABELS[view].replace(' view', '') : undefined}
-      timecode={`f ${Math.min(index, count - 1) + 1} / ${count}`}
+      timecode={frame ? `f ${shownIndex + 1} / ${count}` : 'Not processed'}
       phase={phase ? PHASE_LABELS[phase.phase] : undefined}
-      privacy={narrow ? undefined : false}
+      privacy={narrow ? (attempt?.video_path ? 'Backed up · only you can see it' : undefined) : false}
       ariaLabel="Pose skeleton of the last finished clip"
     />
   )

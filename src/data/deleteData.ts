@@ -45,6 +45,8 @@ export const DELETE_ORDER = [
   'sessions',
   'consents',
   'subjects',
+  // Focus themes (display preference); only "delete all" reaches it.
+  'user_preferences',
 ] as const
 export type DeleteTable = (typeof DELETE_ORDER)[number]
 
@@ -81,7 +83,7 @@ const DELETE_FAILED: [string, string, string] = ['delete_failed', 'That couldnâ€
 
 const emptyReport = (scope: DeleteReport['scope']): DeleteReport => ({
   scope,
-  rows: { feedback: 0, attempt_metrics: 0, attempt_keypoints: 0, attempts: 0, sessions: 0, consents: 0, subjects: 0 },
+  rows: Object.fromEntries(DELETE_ORDER.map((t) => [t, 0])) as Record<DeleteTable, number>,
   objects: { [KEYPOINTS_BUCKET]: 0, [VIDEOS_BUCKET]: 0 },
   failedObjects: [],
   keptAttempts: [],
@@ -301,7 +303,7 @@ export function deleteSessionData(client: SupabaseClient, sessionId: string): Pr
 /**
  * Deletes everything the signed-in account has stored: every file in its folders of
  * the `keypoints` and `videos` buckets, then its rows in DELETE_ORDER (practice
- * notes, metrics, keypoint records, attempts, sessions, consents, subjects).
+ * notes, metrics, keypoint records, attempts, sessions, consents, subjects, focus themes).
  *
  * It does not remove the sign-in account or the profile row (`remaining`); the
  * browser is not allowed to. Consent records go too, so the app asks again if the

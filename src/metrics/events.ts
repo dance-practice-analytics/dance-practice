@@ -307,8 +307,11 @@ export function detectEvents(series: PoseSeries, sig: BodySignals = bodySignals(
   const fps = series.fps
   const frames = (s: number) => Math.max(1, Math.round(s * fps))
   const events: PhraseEvent[] = []
+  // A trimmed series stops before the clip does: an event still running at the last
+  // processed frame ends with that frame, never in video that wasn't processed.
+  const dataEnd = series.trim && n > 0 && fps > 0 ? Math.min(series.durationS, t[n - 1] + 1 / fps) : series.durationS
   const ev = (kind: EventKind, i0: number, i1: number, peak: number, values: PhraseEvent['values']) =>
-    events.push({ kind, i0, i1, start: t[i0], end: i1 < n ? t[i1] : series.durationS, peakT: t[peak], values })
+    events.push({ kind, i0, i1, start: t[i0], end: i1 < n ? t[i1] : dataEnd, peakT: t[peak], values })
   const r1 = (v: number | null, k = 100) => (v === null ? null : Math.round(v * k) / k)
 
   // Gestures: one foot off the floor.

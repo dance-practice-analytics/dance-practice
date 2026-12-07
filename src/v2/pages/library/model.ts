@@ -442,6 +442,8 @@ export interface Trend {
   points: TrendPoint[]
   /** Top of the value axis; null when there is no value to scale by. */
   max: number | null
+  /** Bottom of the value axis: 0, or a round value below the lowest median of a signed measure. */
+  min: number
   /** Neutral sentence about the change, or what is still needed. */
   sentence: string
   /** Why the latest session has no value, when it has none. */
@@ -538,7 +540,11 @@ export function buildTrend(focus: Focus, metric: MetricKey, limit = 6, now: Date
         .join(', ')}.`
     : `${label}: no sessions to show.`
 
-  return { series, points, max: values.length ? niceMax(Math.max(...values)) : null, sentence, reason, notes, aria }
+  const lowest = values.length ? Math.min(...values) : 0
+  const min = lowest < 0 ? -niceMax(-lowest) : 0
+  const highest = values.length ? Math.max(...values) : 0
+  const max = !values.length ? null : highest > 0 ? niceMax(highest) : min < 0 ? 0 : niceMax(highest)
+  return { series, points, max, min, sentence, reason, notes, aria }
 }
 
 // ---------- next focus, from the latest stored practice notes ----------

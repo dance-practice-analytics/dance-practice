@@ -103,7 +103,7 @@ function seed(): FakeDb {
 
 const report = (change: Partial<DeleteReport> = {}): DeleteReport => ({
   scope: 'attempt',
-  rows: { feedback: 0, attempt_metrics: 0, attempt_keypoints: 0, attempts: 0, sessions: 0, consents: 0, subjects: 0 },
+  rows: { feedback: 0, attempt_metrics: 0, attempt_keypoints: 0, attempts: 0, sessions: 0, consents: 0, subjects: 0, user_preferences: 0 },
   objects: { keypoints: 0, videos: 0 },
   failedObjects: [],
   keptAttempts: [],
@@ -135,7 +135,7 @@ describe('delete everything, start to finish', () => {
     const result = await runDeleteAll(db.client(), 'DELETE')
 
     expect(result.complete).toBe(true)
-    expect(result.rows).toEqual({ feedback: 1, attempt_metrics: 2, attempt_keypoints: 2, attempts: 3, sessions: 2, consents: 3, subjects: 1 })
+    expect(result.rows).toEqual({ feedback: 1, attempt_metrics: 2, attempt_keypoints: 2, attempts: 3, sessions: 2, consents: 3, subjects: 1, user_preferences: 0 })
     expect(result.objects.keypoints).toBe(2)
     expect([...db.objects]).toEqual([`keypoints/${OTHER}/a9.json.gz`])
     expect(db.tables.attempts).toEqual([expect.objectContaining({ id: 'a9' })])

@@ -26,6 +26,7 @@ import { useFocusThemes } from '../focus'
 import { noteLanguage } from '../../../supabase/functions/generate-feedback/contract'
 import { phraseOf, readTheme, THEME_KEYS } from './phrase/model'
 import { AttemptPicker } from './notes/AttemptPicker'
+import { markNotesNotConnected, useNotesConnection } from './notes/connection'
 import {
   attemptDay,
   attemptLine,
@@ -37,6 +38,7 @@ import {
   isPhrasePayload,
   isThemeTopic,
   focusLine,
+  isNotSetUp,
   noteAlert,
   noteText,
   payloadFor,
@@ -141,6 +143,8 @@ const asFeedbackError = (e: unknown): FeedbackError =>
 
 function NotesFor({ attempt, all, narrow, eyebrow, onPick, libraryError }: NotesForProps) {
   const consents = useConsents()
+  const connection = useNotesConnection()
+  const notConnected = connection === 'not_connected'
   const [history, setHistory] = useState<History>({ status: 'loading', notes: [], error: null })
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [gen, setGen] = useState<Gen>({ status: 'idle' })
@@ -202,7 +206,7 @@ function NotesFor({ attempt, all, narrow, eyebrow, onPick, libraryError }: Notes
 
   const generate = async () => {
     // Nothing leaves the device without the consent, or when there is nothing measured.
-    if (!aiAllowed || !measured || gen.status === 'loading') return
+    if (!aiAllowed || !measured || notConnected || gen.status === 'loading') return
     const mine = ++seq.current
     setGen({ status: 'loading' })
     try {
@@ -214,6 +218,7 @@ function NotesFor({ attempt, all, narrow, eyebrow, onPick, libraryError }: Notes
     } catch (e) {
       if (mine !== seq.current) return
       const error = asFeedbackError(e)
+      if (isNotSetUp(error)) markNotesNotConnected()
       setNow(Date.now())
       setGen({ status: 'error', error, at: Date.now() })
     }
@@ -239,8 +244,10 @@ function NotesFor({ attempt, all, narrow, eyebrow, onPick, libraryError }: Notes
   }
 
   const loading = gen.status === 'loading'
-  const canGenerate = aiAllowed && measured && !loading && !waitUntil
-  const caption = !attempt.metrics
+  const canGenerate = aiAllowed && measured && !notConnected && !loading && !waitUntil
+  const caption = notConnected
+    ? 'The notes service isn’t connected yet. Nothing is sent.'
+    : !attempt.metrics
     ? 'This attempt has no measurements yet.'
     : !measured
       ? 'No metric values to send for this attempt.'
@@ -296,6 +303,13 @@ function NotesFor({ attempt, all, narrow, eyebrow, onPick, libraryError }: Notes
       <div className="v2-notes-cols">
         <section className="v2-notes-main" aria-live="polite">
           {consents.status === 'error' && consents.error && <ErrorAlert error={consents.error} onRetry={consents.reload} />}
+
+          {notConnected && !(showAlert && alert?.code === 'not_configured') && (
+            <Alert role="status" title="Practice notes aren’t connected yet.">
+              The notes service is written but not switched on in this prototype, so no notes can be generated and nothing is sent. Review,
+              compare and progress keep working.
+            </Alert>
+          )}
 
           {showAlert && alert && (
             <NotesAlert

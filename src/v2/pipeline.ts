@@ -320,7 +320,10 @@ async function processOne(job: PipelineItem): Promise<void> {
     if (mostlyUntracked(series.frames.length, tracked)) {
       // FR-3.3.8: nothing is stored for a clip without a person in most of its frames.
       const { reason, recovery } = NO_PERSON
-      await setAttemptStatus(db, id, 'failed', reason)
+      // Offline, the reason still shows here; the row keeps its earlier status until a retry.
+      await setAttemptStatus(db, id, 'failed', reason).catch((e) => {
+        if (!isRetryableSaveError(e)) throw e
+      })
       finish('failed', { reason, recovery })
       return
     }
@@ -336,6 +339,8 @@ async function processOne(job: PipelineItem): Promise<void> {
     // kept in IndexedDB and uploaded later (FR-3.8.6).
     const uid = authStore.get().user?.id
     if (!uid) throw new ApiError(401, 'not_signed_in', 'You’re not signed in.', 'Sign in and try again.')
+    // A cancel pressed while the metrics were computed still counts: nothing is saved.
+    signal.throwIfAborted()
     const saved = await saveOrQueue(
       { db, uid },
       {
